@@ -14,6 +14,8 @@ circuits/**/target
 **/*.wasm
 **/*.pem
 **/*.key
+web/vendor/
+web/artifacts/
 .env
 .env.*
 measurements/*.tmp

@@ -75,9 +75,63 @@
     "near_failure": "Exceeded the maximum amount of gas allowed to burn per contract."
   },
   "near_sandbox_opening_claim": {
-    "label": "Groth16 opening proof, not a Google signature proof.",
+    "label": "Earlier run. Groth16 opening proof, not a Google signature proof.",
     "claim_gas": 42931373203780,
     "simulated_shield": true
+  },
+  "claim_proof_size": {
+    "label": "Synthetic tokens only. Browser numbers are headless Chromium on this VM, not a real phone.",
+    "constraint_breakdown": {
+      "rsa_2048": 185912,
+      "sha256_jwt_1024": 505422,
+      "sha256_jwt_640": 315774,
+      "base64_payload_576": 56832,
+      "base64_header_192": 18944,
+      "jwt_verifier_1024": 820295,
+      "jwt_verifier_640": 581879,
+      "extract_email_576": 25397,
+      "audience_sha256_80": 60136,
+      "commitment_sha256_114": 60913,
+      "claim_1024": 1110018,
+      "claim_640": 813390,
+      "claim_1280": 1359686
+    },
+    "claim_640": {
+      "zkey_bytes": 459640248,
+      "wasm_bytes": 6768814,
+      "snarkjs_prove_seconds": 29.218,
+      "snarkjs_peak_rss_kib": 3119068,
+      "rapidsnark_prove_seconds": 2.616,
+      "rapidsnark_peak_rss_kib": 640696,
+      "browser_seconds": 39.676,
+      "browser_peak_rss_kib": 5792024,
+      "browser_download_bytes": 467135451,
+      "browser_threads": 4,
+      "browser_throttle4_seconds": 112.167,
+      "browser_throttle4_peak_rss_kib": 5007112,
+      "accepted_for_real_google_tokens": false
+    },
+    "claim_1024_browser": {
+      "browser_seconds": 63.328,
+      "browser_peak_rss_kib": 8274164,
+      "browser_download_bytes": 680232627,
+      "browser_threads": 4,
+      "browser_throttle4_seconds": 177.331,
+      "browser_throttle4_peak_rss_kib": 8632428
+    },
+    "rapidsnark_1024": {
+      "prove_seconds": 6.880,
+      "peak_rss_kib": 973460,
+      "native_only": true
+    },
+    "phone_browser_target_met": false
+  },
+  "near_testnet_claim": {
+    "label": "Synthetic token and synthetic-test registry. Confidential Intents payout stayed simulated.",
+    "escrow": "postseal-escrow-f73a7e970e.testnet",
+    "mock": "postseal-mock-f73a7e970e.testnet",
+    "claim_gas": 68895439982865,
+    "sandbox_claim_gas": 68822370380192
   },
   "live_reads": {
     "mainnet_intents_near_code_hash": "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk",

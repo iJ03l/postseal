@@ -7,12 +7,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const tokenPath = process.argv[2] || "/tmp/postseal-jwt/synthetic-token.json";
 const outPath = process.argv[3] || "/tmp/circom-jwt/claim-input.json";
-const MAX_MESSAGE = 1024;
+const MAX_MESSAGE = Number(process.env.MAX_MESSAGE || 1024);
 const MAX_AUD = 80;
 const N = 121n;
 const K = 17;
 const SALT = Buffer.alloc(32, 9);
-const MIN_EXP = 1800000000;
+const MIN_EXP = Number(process.env.MIN_EXP || Math.floor(Date.now() / 1000));
 
 const token = JSON.parse(readFileSync(tokenPath, "utf8"));
 const [headerB64, payloadB64, signatureB64] = token.jwt.split(".");

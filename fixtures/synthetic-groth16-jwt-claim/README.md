@@ -4,4 +4,6 @@ This fixture was produced from a locally generated RSA key and a synthetic ID to
 
 The proof checks the RSA signature, issuer, audience hash, expiry, `email_verified`, salted email commitment, and payout nonce. The decoded email is not a public signal.
 
-`near.json` is the same proof converted into the decimal point format used by the NEAR verifier. The local NEAR sandbox verified this proof. That verification does not by itself check that the public RSA modulus is a current Google key.
+`near.json` is the same proof converted into the decimal point format used by the NEAR verifier. The escrow `claim` method checks this proof and checks that the public RSA modulus is in the deployment registry. This fixture belongs to the synthetic test registry. It is not a Google key.
+
+The proof `minExp` must be within 15 minutes of the chain time. Regenerate the fixture before a later sandbox claim test.

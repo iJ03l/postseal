@@ -1,15 +1,9 @@
 use near_workspaces::types::NearToken;
 use postseal_zk::commitment::claim_commitment;
-use postseal_zk::jwt::{
-    binding_nonce, verify_google_style_token, GoogleStyleClaims, SyntheticIssuer, VerifyRequest,
-};
-use postseal_zk::prover::{
-    prove_opening, setup_keys, verifying_key_json, OpeningWitness,
-};
 use serde_json::json;
 
-const ISS: &str = "https://accounts.google.com";
 const AUD: &str = "synthetic-client.apps.googleusercontent.com";
+const PAYOUT: &str = "recipient-implicit.near";
 
 fn wasm(name: &str) -> Vec<u8> {
     let path = format!(
@@ -20,11 +14,71 @@ fn wasm(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|_| panic!("missing wasm {path}; build contracts first"))
 }
 
-#[tokio::test]
-async fn sandbox_claim_refund_and_negative_paths() -> anyhow::Result<()> {
-    let worker = near_workspaces::sandbox().await?;
-    let root = worker.root_account()?;
+fn claim_fixture() -> serde_json::Value {
+    let fixture = format!(
+        "{}/../../fixtures/synthetic-groth16-jwt-claim/near.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_slice(&std::fs::read(&fixture).expect("claim fixture")).expect("claim fixture json")
+}
 
+fn modulus_hex_from_public(public_inputs: &[serde_json::Value]) -> String {
+    // public signals: publicKeyHash, then 17 little-endian 121-bit limbs.
+    let mut bytes = vec![0u8; 320];
+    for index in 0..17 {
+        let limb = public_inputs[1 + index].as_str().expect("limb");
+        let mut value = limb.parse::<u128>().expect("limb fits");
+        // Limbs are below 2^121, so u128 is enough for one limb.
+        let bit_shift = index * 121;
+        let mut produced = [0u8; 16];
+        for b in produced.iter_mut() {
+            *b = (value & 0xff) as u8;
+            value >>= 8;
+        }
+        add_shifted(&mut bytes, &produced, bit_shift);
+    }
+    assert!(bytes[256..].iter().all(|b| *b == 0));
+    hex::encode(bytes[..256].iter().rev().copied().collect::<Vec<u8>>())
+}
+
+fn add_shifted(acc: &mut [u8], limb_le: &[u8], bit_shift: usize) {
+    let byte_shift = bit_shift / 8;
+    let bit_rem = bit_shift % 8;
+    let mut carry = 0u16;
+    for (i, limb_byte) in limb_le.iter().enumerate() {
+        let shifted = (*limb_byte as u16) << bit_rem;
+        let positions = [byte_shift + i, byte_shift + i + 1];
+        let parts = [(shifted & 0xff) as u16, (shifted >> 8) as u16];
+        for (pos, part) in positions.iter().zip(parts.iter()) {
+            let sum = acc[*pos] as u16 + *part + carry;
+            acc[*pos] = (sum & 0xff) as u8;
+            carry = sum >> 8;
+        }
+    }
+    let mut pos = byte_shift + limb_le.len() + 1;
+    while carry > 0 {
+        let sum = acc[pos] as u16 + carry;
+        acc[pos] = (sum & 0xff) as u8;
+        carry = sum >> 8;
+        pos += 1;
+    }
+}
+
+#[tokio::test]
+async fn sandbox_google_claim_refund_and_negative_paths() -> anyhow::Result<()> {
+    let fixture = claim_fixture();
+    let public_inputs = fixture["public_inputs"].as_array().expect("public inputs");
+    let modulus_hex = modulus_hex_from_public(public_inputs);
+    let min_exp: u64 = public_inputs[24].as_str().unwrap().parse()?;
+
+    let worker = near_workspaces::sandbox().await?;
+    let now_secs = worker.view_block().await?.timestamp() / 1_000_000_000;
+    assert!(
+        min_exp <= now_secs && now_secs - min_exp <= 900,
+        "claim fixture minExp is outside the contract window; regenerate the synthetic claim proof"
+    );
+
+    let root = worker.root_account()?;
     let mock = root
         .create_subaccount("mock")
         .initial_balance(NearToken::from_near(10))
@@ -33,9 +87,6 @@ async fn sandbox_claim_refund_and_negative_paths() -> anyhow::Result<()> {
         .into_result()?;
     mock.deploy(&wasm("mock_intents")).await?.into_result()?;
     mock.call(mock.id(), "new").transact().await?.into_result()?;
-
-    let keys = setup_keys();
-    let vk = verifying_key_json(&keys.verifying_key);
 
     let escrow = root
         .create_subaccount("escrow")
@@ -48,9 +99,12 @@ async fn sandbox_claim_refund_and_negative_paths() -> anyhow::Result<()> {
         .call(escrow.id(), "new")
         .args_json(json!({
             "owner": root.id(),
-            "google_key_admin": root.id(),
-            "vk": vk,
+            "key_admin": root.id(),
+            "vk": fixture["vk"],
             "mock_intents": mock.id(),
+            "audience": AUD,
+            "registry_kind": "synthetic-test",
+            "moduli_hex": [modulus_hex],
         }))
         .transact()
         .await?
@@ -71,66 +125,29 @@ async fn sandbox_claim_refund_and_negative_paths() -> anyhow::Result<()> {
 
     let salt = [9u8; 32];
     let email = "recipient@example.com";
-    let commitment = claim_commitment(&salt, email);
-    let commitment_hex = hex::encode(commitment);
+    let commitment_hex = hex::encode(claim_commitment(&salt, email));
 
     let expiry_ns = worker.view_block().await?.timestamp() + 60_000_000_000;
     let created = sender
         .call(escrow.id(), "create_claim")
         .args_json(json!({
             "commitment_hex": commitment_hex,
-            "expiry_ns": expiry_ns,
+            "expiry_ns": expiry_ns.to_string(),
         }))
         .deposit(NearToken::from_near(2))
         .transact()
         .await?
         .into_result()?;
     let claim_id: u64 = created.json()?;
-
-    let issuer = SyntheticIssuer::generate("synthetic-kid");
-    let payout = "recipient-implicit.near";
-    let token = issuer.issue(&GoogleStyleClaims {
-        iss: ISS.to_string(),
-        aud: AUD.to_string(),
-        exp: 4_000_000_000,
-        iat: 1_700_000_000,
-        email: email.to_string(),
-        email_verified: true,
-        nonce: binding_nonce(claim_id, payout),
-        sub: "synthetic-subject".to_string(),
-    });
-    verify_google_style_token(
-        issuer.public_key(),
-        &VerifyRequest {
-            token: &token,
-            expected_iss: ISS,
-            expected_aud: AUD,
-            now_unix: 1_800_000_000,
-            salt: &salt,
-            expected_commitment: &commitment,
-            claim_id,
-            payout_account: payout,
-        },
-    )
-    .expect("synthetic jwt");
-
-    let witness = OpeningWitness {
-        salt,
-        email: email.to_string(),
-        claim_id,
-        payout_account: payout.to_string(),
-        expiry_ns,
-    };
-    let bundle = prove_opening(&keys, &witness);
+    assert_eq!(claim_id, 1, "fixture nonce is bound to claim id 1");
 
     let claim_outcome = claimer
         .call(escrow.id(), "claim")
         .args_json(json!({
-            "claim_id": claim_id,
-            "payout_account": payout,
-            "proof": bundle.proof,
-            "public_inputs": bundle.public_inputs,
-            "nullifier_hex": "nullifier-1",
+            "claim_id": claim_id.to_string(),
+            "payout_account": PAYOUT,
+            "proof": fixture["proof"],
+            "public_inputs": fixture["public_inputs"],
         }))
         .max_gas()
         .transact()
@@ -141,55 +158,44 @@ async fn sandbox_claim_refund_and_negative_paths() -> anyhow::Result<()> {
 
     let shielded: NearToken = mock
         .view(mock.id(), "simulated_confidential_balance_of")
-        .args_json(json!({ "account_id": payout }))
+        .args_json(json!({ "account_id": PAYOUT }))
         .await?
         .json()?;
     assert_eq!(shielded, NearToken::from_near(2));
 
-    let replay = claimer
+    let double = claimer
         .call(escrow.id(), "claim")
         .args_json(json!({
-            "claim_id": claim_id,
-            "payout_account": payout,
-            "proof": bundle.proof,
-            "public_inputs": bundle.public_inputs,
-            "nullifier_hex": "nullifier-1",
+            "claim_id": claim_id.to_string(),
+            "payout_account": PAYOUT,
+            "proof": fixture["proof"],
+            "public_inputs": fixture["public_inputs"],
         }))
         .max_gas()
         .transact()
         .await?;
-    assert!(replay.is_failure(), "double claim must fail");
+    assert!(double.is_failure(), "double claim must fail");
 
-    // Fresh claim for replay, destination, and refund checks.
     let expiry2 = worker.view_block().await?.timestamp() + 2_000_000_000;
     let created2 = sender
         .call(escrow.id(), "create_claim")
         .args_json(json!({
             "commitment_hex": commitment_hex,
-            "expiry_ns": expiry2,
+            "expiry_ns": expiry2.to_string(),
         }))
         .deposit(NearToken::from_near(1))
         .transact()
         .await?
         .into_result()?;
     let claim_id2: u64 = created2.json()?;
-    let witness2 = OpeningWitness {
-        salt,
-        email: email.to_string(),
-        claim_id: claim_id2,
-        payout_account: payout.to_string(),
-        expiry_ns: expiry2,
-    };
-    let bundle2 = prove_opening(&keys, &witness2);
 
     let replayed = claimer
         .call(escrow.id(), "claim")
         .args_json(json!({
-            "claim_id": claim_id2,
-            "payout_account": payout,
-            "proof": bundle.proof,
-            "public_inputs": bundle.public_inputs,
-            "nullifier_hex": "nullifier-replay",
+            "claim_id": claim_id2.to_string(),
+            "payout_account": PAYOUT,
+            "proof": fixture["proof"],
+            "public_inputs": fixture["public_inputs"],
         }))
         .max_gas()
         .transact()
@@ -199,11 +205,10 @@ async fn sandbox_claim_refund_and_negative_paths() -> anyhow::Result<()> {
     let redirected = claimer
         .call(escrow.id(), "claim")
         .args_json(json!({
-            "claim_id": claim_id2,
+            "claim_id": claim_id2.to_string(),
             "payout_account": "attacker.near",
-            "proof": bundle2.proof,
-            "public_inputs": bundle2.public_inputs,
-            "nullifier_hex": "nullifier-2",
+            "proof": fixture["proof"],
+            "public_inputs": fixture["public_inputs"],
         }))
         .max_gas()
         .transact()
@@ -213,17 +218,96 @@ async fn sandbox_claim_refund_and_negative_paths() -> anyhow::Result<()> {
     worker.fast_forward(20).await?;
     let refund = sender
         .call(escrow.id(), "refund")
-        .args_json(json!({ "claim_id": claim_id2 }))
+        .args_json(json!({ "claim_id": claim_id2.to_string() }))
         .transact()
         .await?;
     refund.into_result()?;
 
     let record: serde_json::Value = escrow
         .view(escrow.id(), "get_claim")
-        .args_json(json!({ "claim_id": claim_id2 }))
+        .args_json(json!({ "claim_id": claim_id2.to_string() }))
         .await?
         .json()?;
     assert_eq!(record["refunded"], true);
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn sandbox_google_registry_rejects_synthetic_modulus() -> anyhow::Result<()> {
+    let fixture = claim_fixture();
+    let public_inputs = fixture["public_inputs"].as_array().expect("public inputs");
+    let synthetic_modulus = modulus_hex_from_public(public_inputs);
+    let google_modulus = "a".repeat(512);
+
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let escrow = root
+        .create_subaccount("googlereg")
+        .initial_balance(NearToken::from_near(10))
+        .transact()
+        .await?
+        .into_result()?;
+    escrow.deploy(&wasm("postseal")).await?.into_result()?;
+    escrow
+        .call(escrow.id(), "new")
+        .args_json(json!({
+            "owner": root.id(),
+            "key_admin": root.id(),
+            "vk": fixture["vk"],
+            "mock_intents": null,
+            "audience": AUD,
+            "registry_kind": "google",
+            "moduli_hex": [google_modulus],
+        }))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let refused = root
+        .call(escrow.id(), "set_synthetic_moduli")
+        .args_json(json!({ "moduli_hex": [synthetic_modulus] }))
+        .transact()
+        .await?;
+    assert!(
+        refused.is_failure(),
+        "a google registry must reject synthetic moduli"
+    );
+
+    let sender = root
+        .create_subaccount("sender2")
+        .initial_balance(NearToken::from_near(5))
+        .transact()
+        .await?
+        .into_result()?;
+    let commitment_hex = hex::encode(claim_commitment(&[9u8; 32], "recipient@example.com"));
+    let expiry_ns = worker.view_block().await?.timestamp() + 60_000_000_000;
+    let created = sender
+        .call(escrow.id(), "create_claim")
+        .args_json(json!({
+            "commitment_hex": commitment_hex,
+            "expiry_ns": expiry_ns.to_string(),
+        }))
+        .deposit(NearToken::from_near(1))
+        .transact()
+        .await?
+        .into_result()?;
+    let claim_id: u64 = created.json()?;
+
+    let rejected = sender
+        .call(escrow.id(), "claim")
+        .args_json(json!({
+            "claim_id": claim_id.to_string(),
+            "payout_account": PAYOUT,
+            "proof": fixture["proof"],
+            "public_inputs": fixture["public_inputs"],
+        }))
+        .max_gas()
+        .transact()
+        .await?;
+    assert!(
+        rejected.is_failure(),
+        "synthetic modulus must fail on a google registry"
+    );
     Ok(())
 }

@@ -30,9 +30,12 @@ async fn sandbox_probe_verifies_opening_vk_shape() -> anyhow::Result<()> {
         .call(escrow.id(), "new")
         .args_json(json!({
             "owner": root.id(),
-            "google_key_admin": root.id(),
+            "key_admin": root.id(),
             "vk": vk,
             "mock_intents": null,
+            "audience": "synthetic-client.apps.googleusercontent.com",
+            "registry_kind": "synthetic-test",
+            "moduli_hex": ["11".repeat(256)],
         }))
         .transact()
         .await?
@@ -68,9 +71,12 @@ async fn sandbox_probe_circom_jwt_proof_if_fixture_present() -> anyhow::Result<(
         .call(escrow.id(), "new")
         .args_json(json!({
             "owner": root.id(),
-            "google_key_admin": root.id(),
+            "key_admin": root.id(),
             "vk": init_vk,
             "mock_intents": null,
+            "audience": "synthetic-client.apps.googleusercontent.com",
+            "registry_kind": "synthetic-test",
+            "moduli_hex": ["11".repeat(256)],
         }))
         .transact()
         .await?
@@ -135,9 +141,12 @@ async fn sandbox_probe_circom_claim_proof_if_fixture_present() -> anyhow::Result
         .call(escrow.id(), "new")
         .args_json(json!({
             "owner": root.id(),
-            "google_key_admin": root.id(),
+            "key_admin": root.id(),
             "vk": init_vk,
             "mock_intents": null,
+            "audience": "synthetic-client.apps.googleusercontent.com",
+            "registry_kind": "synthetic-test",
+            "moduli_hex": ["11".repeat(256)],
         }))
         .transact()
         .await?

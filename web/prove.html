@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>postseal proof test</title>
+  <style>
+    body { font-family: sans-serif; margin: 1.5rem; max-width: 40rem; line-height: 1.4; }
+    button { font-size: 1rem; padding: 0.6rem 1rem; }
+    #status { margin-top: 1rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>postseal proof test</h1>
+  <p>This page proves a synthetic Google-style token in the browser. The token is not issued by Google. The email stays in the local input and is not shown here.</p>
+  <p>Press the button and wait. The page reports the time and whether the proof verified.</p>
+  <button id="run" type="button">Run synthetic proof</button>
+  <p id="status">Idle.</p>
+  <script src="./vendor/snarkjs.min.js"></script>
+  <script src="./prove.js"></script>
+</body>
+</html>

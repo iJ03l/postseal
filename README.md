@@ -19,10 +19,11 @@ Google is the only sign-in method in scope. The verifier boundary is `ClaimProof
 | Synthetic Google-style JWT proof generated with Noir and verified off chain | Proven |
 | Synthetic JWT claim proof, covering signature, issuer, audience, expiry, email commitment, and payout nonce, verified inside a local NEAR contract | Proven for a synthetic token |
 | Real Google ID token | Not done |
-| Browser or phone proving | Not done |
-| Escrow `claim` paying from the JWT proof | Not done |
-| Local simulated shield payout and refund | Simulated |
-| Live Confidential Intents payout | Not done |
+| Browser proving of the synthetic claim proof | Done in headless Chromium on a cloud VM. Not a real phone test. The browser target was missed. |
+| Phone proving | Not yet |
+| Escrow `claim` paying from the JWT proof | Done on NEAR testnet with a synthetic token and a synthetic test registry |
+| Simulated shield payout and refund | Simulated on the local sandbox and on testnet |
+| Live Confidential Intents payout | Not done. `intents.near` is mainnet only. |
 
 Simulated means a local mock contract. It is not NEAR Intents.
 
@@ -37,7 +38,9 @@ Simulated means a local mock contract. It is not NEAR Intents.
 
 ## What was shown
 
-The Google proof used a synthetic token signed by a locally generated RSA key. It was not issued by Google. Phone and browser proving are untested. The private payout was only simulated with a local mock contract. It is not a live Confidential Intents payout.
+The Google proof used a synthetic token signed by a locally generated RSA key. It was not issued by Google. Headless Chromium made that proof, and the run is not a real phone test. Peak browser memory stayed above 1 GB. The private payout was only simulated with a mock contract, including the testnet run. It is not a live Confidential Intents payout.
+
+Constraint counts, browser numbers, and the testnet limits are in [docs/PROOF_SIZE.md](docs/PROOF_SIZE.md). The static proof page is in [web/](web/prove.html). It is not deployed. Hosting headers are in [web/HOSTING.md](web/HOSTING.md).
 
 ## Run the tests
 

@@ -8,7 +8,7 @@ Hardware for every timing below: a Linux cloud VM, x86_64, 4 Intel Xeon vCPUs, 1
 
 Question: can a zero-knowledge proof over a Google-signed ID token be generated on an ordinary user device and verified inside a NEAR contract?
 
-Answer: not yet. A synthetic token proof covering the required claim checks was generated on this VM and verified inside a local NEAR contract. A real Google token and proving on a phone or ordinary browser were not run.
+Answer: not yet for a phone. A synthetic token proof covering the required claim checks was generated on this VM, verified inside a local NEAR contract, and accepted by the testnet escrow. Headless Chromium also made the proof. That browser run is not a real phone test, and peak memory stayed above 1 GB. A real Google token was not used.
 
 ### What was reused
 
@@ -22,11 +22,11 @@ Off-chain synthetic JWT checks passed for a valid token and failed for a wrong e
 
 The Noir circuit verified a synthetic RS256 token and constrained issuer, audience, nonce, `email_verified`, expiry, and a salted email commitment. The nonce is `hex(sha256("postseal-payout-v1" || claim_id || ":" || payout))`, so a copied token cannot be pointed at another claim or payout. Witness solving rejected the same negative cases. Barretenberg produced an UltraHonk proof and verified it off chain. UltraHonk proofs are not verified by the NEAR pairing host functions. The Noir proof was not submitted to a NEAR contract.
 
-NEAR exposes `alt_bn128_g1_sum`, `alt_bn128_g1_multiexp`, and `alt_bn128_pairing_check`. A Groth16 verifier using those host functions was deployed in a local sandbox. An opening proof for the salted commitment, bound to claim id, payout, and expiry, verified on chain. The claim paid into a simulated shield. A second claim of the same id failed. Replaying that proof onto a new claim failed. Changing the payout destination failed. After expiry, the sender refund succeeded. That on-chain claim path uses the opening proof. It does not verify a Google signature.
+NEAR exposes `alt_bn128_g1_sum`, `alt_bn128_g1_multiexp`, and `alt_bn128_pairing_check`. A Groth16 verifier using those host functions was deployed in a local sandbox. An opening proof for the salted commitment, bound to claim id, payout, and expiry, verified on chain. The claim paid into a simulated shield. A second claim of the same id failed. Replaying that proof onto a new claim failed. Changing the payout destination failed. After expiry, the sender refund succeeded. That earlier on-chain claim path used the opening proof. It did not verify a Google signature. The later testnet run replaced that path with the claim proof.
 
 A Circom claim circuit then checked a synthetic JWT RSA signature and the private payload. It constrained issuer `https://accounts.google.com`, audience hash, `exp > min_exp`, `email_verified` true, the salted email commitment, and the payout nonce. The email is not a public signal. Witness generation succeeded for the valid synthetic token and failed for a wrong audience, wrong email commitment, changed payout nonce, expired token, unverified email, wrong issuer, and tampered signature. The claim keys must appear as compact JSON, with no space after the colon. The expiry extractor expects a 10-digit timestamp.
 
-That Groth16 proof verified inside the same sandbox contract. Changing the public commitment input made verification return false. The probe does not check that the public RSA modulus is a current Google key, and it does not pay a claim.
+That Groth16 proof verified inside the same sandbox contract. Changing the public commitment input made verification return false. The earlier probe did not check that the public RSA modulus is a current Google key, and it did not pay a claim. The later escrow `claim` method does check the registry modulus.
 
 An earlier Circom main that published the decoded header and payload put the synthetic email in the public signals. Verifying that 786-signal proof in the sandbox failed with `Exceeded the maximum amount of gas allowed to burn per contract`. The receipt reported about 1001 TGas burned before that failure.
 
@@ -61,13 +61,15 @@ An earlier Circom main that published the decoded header and payload put the syn
 | Opening verification key JSON | 2,391 bytes |
 | postseal wasm | 260,453 bytes |
 
-The claim proving key is the download that dominates a client. It was not loaded in a browser here. Proving used about 4.8 GiB RSS on this VM. Whether an ordinary phone can do that was not measured.
+The claim proving key is the download that dominates a client. Headless Chromium later loaded it. Details are in [PROOF_SIZE.md](PROOF_SIZE.md).
 
 ### Google keys and trust
 
-Google publishes RS256 keys at `https://www.googleapis.com/oauth2/v3/certs`. A live read on 2026-12-23 returned two keys, kids `943a3a5d7d919625a454e489b75c29adab57acba` and `9e7b714e8bfb4ef03bac2570eb322bfb7d686ee9`. The claim proof makes the RSA modulus public, split into 17 limbs. The contract must accept only moduli that match the current Google key set. The current probe verifies the proof and does not yet enforce that membership check.
+Google publishes RS256 keys at `https://www.googleapis.com/oauth2/v3/certs`. A live read on 2026-12-23 returned two keys, kids `943a3a5d7d919625a454e489b75c29adab57acba` and `9e7b714e8bfb4ef03bac2570eb322bfb7d686ee9`. The claim proof makes the RSA modulus public, split into 17 limbs. The escrow `claim` method accepts a modulus only when it is in that deployment's registry. A Google deployment and a synthetic test deployment are separate registry kinds. `set_synthetic_moduli` is rejected on a Google deployment, and `set_google_moduli` is rejected on a synthetic test deployment. The current Google moduli are stored in `registry/google-jwks.json`. The testnet run used the synthetic test registry.
 
-Key rotation is an admin action in the escrow skeleton: `set_google_moduli` can be called only by `google_key_admin`. That admin is trusted to copy Google JWKS. A bad admin can install a forgeable key. A stale admin can reject a newly rotated Google key and block claims. The admin address is a deployment choice, not a Google role.
+Key rotation is an admin action: `set_google_moduli` can be called only by the key admin on a Google deployment. That admin is trusted to copy Google JWKS. A bad admin can install a forgeable key. A stale admin can reject a newly rotated Google key and block claims. The admin address is a deployment choice, not a Google role.
+
+The audience is a deployment setting. It is not hardcoded. The later intended audience is `505758361748-2j8jivi15qv24miqkq59c1gb27mujldc.apps.googleusercontent.com`.
 
 ### Repeat with a real Google token
 
