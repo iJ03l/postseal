@@ -1,0 +1,18 @@
+[package]
+name = "feasibility-tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+postseal-zk = { path = "../postseal-zk" }
+hex = "0.4"
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+anyhow = "1"
+near-workspaces = "0.24.2"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

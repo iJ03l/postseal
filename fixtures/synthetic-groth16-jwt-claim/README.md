@@ -1,0 +1,7 @@
+# Synthetic Groth16 claim fixture
+
+This fixture was produced from a locally generated RSA key and a synthetic ID token. The token was not issued by Google.
+
+The proof checks the RSA signature, issuer, audience hash, expiry, `email_verified`, salted email commitment, and payout nonce. The decoded email is not a public signal.
+
+`near.json` is the same proof converted into the decimal point format used by the NEAR verifier. The local NEAR sandbox verified this proof. That verification does not by itself check that the public RSA modulus is a current Google key.

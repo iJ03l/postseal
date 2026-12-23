@@ -1,0 +1,94 @@
+{
+  "hardware": {
+    "os": "Linux 6.12.120+",
+    "arch": "x86_64",
+    "cpu": "Intel Xeon Processor",
+    "vcpus": 4,
+    "guest_ram_gib": 15,
+    "note": "Cloud VM. Not a phone or browser measurement."
+  },
+  "toolchain": {
+    "rustc": "1.95.0",
+    "nargo": "1.0.0-beta.11",
+    "bb": "0.87.0",
+    "circom": "2.2.3",
+    "snarkjs": "0.7.5"
+  },
+  "noir_jwt_ultrahonk": {
+    "label": "SYNTHETIC local RSA token. Not issued by Google.",
+    "artifact_bytes": 1726562,
+    "execute_seconds": 1.345,
+    "execute_max_rss_kib": 218764,
+    "prove_seconds": 5.025,
+    "prove_max_rss_kib": 565516,
+    "proof_bytes": 14592,
+    "vk_bytes": 1764,
+    "verified_offchain": true,
+    "verified_on_near": false
+  },
+  "circom_jwt_groth16_claim": {
+    "label": "SYNTHETIC local RSA token. Checks signature, issuer, audience, expiry, email_verified, commitment, and payout nonce.",
+    "non_linear_constraints": 1110018,
+    "compile_seconds": 58.524,
+    "compile_max_rss_kib": 4061632,
+    "witness_seconds": 3.048,
+    "witness_max_rss_kib": 320324,
+    "setup_seconds": 311.119,
+    "prove_seconds": 44.929,
+    "prove_max_rss_kib": 4819492,
+    "verify_seconds": 0.393,
+    "proof_json_bytes": 805,
+    "zkey_bytes": 671417992,
+    "vk_json_bytes": 7318,
+    "wasm_bytes": 8086712,
+    "ptau_power": 21,
+    "ptau_bytes": 2416002200,
+    "public_signals": 25,
+    "email_in_public_signals": false,
+    "near_sandbox_gas": 66002465638654,
+    "near_sandbox_verified": true,
+    "negative_witness_failures": [
+      "wrong audience",
+      "wrong email commitment",
+      "changed payout nonce",
+      "expired token",
+      "email_verified false",
+      "wrong issuer",
+      "tampered signature"
+    ]
+  },
+  "circom_jwt_groth16_private_outputs": {
+    "label": "SYNTHETIC local RSA token. Signature only. Claims and payout binding are not in this circuit.",
+    "non_linear_constraints": 826439,
+    "proof_json_bytes": 805,
+    "zkey_bytes": 463425252,
+    "public_signals": 18,
+    "email_in_public_signals": false,
+    "near_sandbox_gas": 56606760839573,
+    "near_sandbox_verified": true
+  },
+  "circom_jwt_groth16_public_decode": {
+    "label": "SYNTHETIC. Decoded email appeared in public signals.",
+    "non_linear_constraints": 820295,
+    "public_signals": 786,
+    "near_sandbox_verified": false,
+    "near_failure": "Exceeded the maximum amount of gas allowed to burn per contract."
+  },
+  "near_sandbox_opening_claim": {
+    "label": "Groth16 opening proof, not a Google signature proof.",
+    "claim_gas": 42931373203780,
+    "simulated_shield": true
+  },
+  "live_reads": {
+    "mainnet_intents_near_code_hash": "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk",
+    "testnet_intents_near": "UNKNOWN_ACCOUNT",
+    "testnet_intents_testnet": "NO_CONTRACT_CODE",
+    "tokens_http": 200,
+    "token_count": 235,
+    "public_dry_quote_http": 201,
+    "public_dry_quote_amount_wnear": "0.1",
+    "public_dry_quote_amount_out_usd": "0.221000000000",
+    "confidential_quote_http": 401,
+    "confidential_quote_message": "User authentication is required for confidential intent quotes"
+  }
+}

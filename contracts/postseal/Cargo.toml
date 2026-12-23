@@ -1,0 +1,15 @@
+[package]
+name = "postseal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Email claim escrow with a Groth16 verifier interface"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+near-sdk = "5.29.1"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
