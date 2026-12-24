@@ -1,0 +1,5 @@
+export type PostsealErrorCode = "bad_email" | "bad_claim_id" | "bad_salt" | "bad_link" | "bad_audience" | "bad_account" | "missing_signer" | "claim_missing" | "claim_closed" | "rpc_error" | "prover_error" | "attestation_failed" | "simulator_refused";
+export declare class PostsealError extends Error {
+    readonly code: PostsealErrorCode;
+    constructor(code: PostsealErrorCode, message: string);
+}

@@ -2,6 +2,29 @@
 
 Pay someone's email privately, even if they don't have a wallet yet.
 
+This repository is unaudited. Do not use it with other people's money.
+
+## Shortest integration
+
+This snippet is copied from `packages/react/test/integration.test.mjs`, which passes. It is 11 lines.
+
+```tsx
+import { PostsealProvider, usePostseal, ClaimButton } from "@postseal/react";
+export function PayApp({ send }) {
+  return (
+    <PostsealProvider contractId="escrow.testnet" rpcUrl="https://rpc.testnet.fastnear.com" audience="synthetic-client.apps.googleusercontent.com" claimBaseUrl="https://claim.example/claim.html" send={send}>
+      <PayForm />
+    </PostsealProvider>
+  );
+}
+function PayForm() {
+  const { pay } = usePostseal();
+  return <button onClick={() => pay({ email: "recipient@gmail.com", amountYocto: "1", expiryNs: "2000000000000000000" })}>Pay email</button>;
+}
+```
+
+The email is committed locally. The plain email is not sent to the settlement contract.
+
 ## How it works
 
 A sender locks funds on NEAR against a salted commitment of the recipient email. The recipient signs in with Google and proves control of that email without putting the email on chain. The claim is bound to one payout destination. If nobody claims before expiry, the sender can refund.
