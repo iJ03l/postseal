@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"syscall/js"
 
 	"github.com/syumai/workers"
 	"github.com/syumai/workers/cloudflare"
@@ -19,7 +21,6 @@ import (
 
 const (
 	defaultBscRPC       = "https://bsc-testnet-rpc.publicnode.com"
-	fallbackBscRPC      = "https://data-seed-prebsc-1-s1.binance.org:8545"
 	zamaBscACL          = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36"
 	zamaBscCoprocessor  = "0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08"
 	zamaBscKMSVerifier  = "0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB"
@@ -28,8 +29,12 @@ const (
 )
 
 func envOr(key, fallback string) string {
-	v := strings.TrimSpace(cloudflare.Getenv(key))
-	if v == "" || v == "undefined" || v == "null" {
+	val := cloudflare.GetBinding(key)
+	if val.Type() != js.TypeString {
+		return fallback
+	}
+	v := strings.TrimSpace(val.String())
+	if v == "" || v == "undefined" || v == "null" || v == "<undefined>" || v == "<null>" {
 		return fallback
 	}
 	return v
@@ -72,10 +77,12 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 			"OfficialCUSDCMock":  zamaBscCUSDCMock,
 		},
 		"nearConfidentialIntents": map[string]any{
-			"oneClickBaseUrl": envOr("ONE_CLICK_BASE_URL", defaultOneClickBase),
+			"mainnetOnly":      true,
+			"testnetAvailable": false,
+			"oneClickBaseUrl":  envOr("ONE_CLICK_BASE_URL", defaultOneClickBase),
 			"apiKeyConfigured": envOr("ONE_CLICK_API_KEY", "") != "",
-			"depositType":     "CONFIDENTIAL_INTENTS",
-			"recipientType":   "CONFIDENTIAL_INTENTS",
+			"depositType":      "CONFIDENTIAL_INTENTS",
+			"recipientType":    "CONFIDENTIAL_INTENTS",
 		},
 	})
 }
@@ -173,7 +180,7 @@ func rpcCall(rpcURL, method string, params any) (json.RawMessage, error) {
 		"params":  params,
 	})
 	cli := fetch.NewClient()
-	req, err := fetch.NewRequest(rCtx(), http.MethodPost, rpcURL, bytes.NewReader(body))
+	req, err := fetch.NewRequest(context.Background(), http.MethodPost, rpcURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +207,32 @@ func rpcCall(rpcURL, method string, params any) (json.RawMessage, error) {
 		return nil, fmt.Errorf("rpc error: %s", parsed.Error.Message)
 	}
 	return parsed.Result, nil
+}
+
+func parseUint64Word(word string) uint64 {
+	if len(word) < 16 {
+		return 0
+	}
+	v, err := strconv.ParseUint(word[len(word)-16:], 16, 64)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+func statusLabel(code uint64) string {
+	switch code {
+	case 0:
+		return "Open"
+	case 1:
+		return "Settled"
+	case 2:
+		return "Claimed"
+	case 3:
+		return "Refunded"
+	default:
+		return "Unknown"
+	}
 }
 
 func handleSpyInspect(w http.ResponseWriter, r *http.Request) {
@@ -240,12 +273,6 @@ func handleSpyInspect(w http.ResponseWriter, r *http.Request) {
 		"latestBlockHex":  strings.Trim(string(blockHex), "\""),
 		"contractAddress": contractAddr,
 		"intentId":        req.IntentID,
-		"leakageAudit": map[string]string{
-			"orderSize":         "HIDDEN (euint64 ciphertext handle)",
-			"minAmountOut":      "HIDDEN (euint64 ciphertext handle)",
-			"solverQuotes":      "HIDDEN (branchless FHE settlement)",
-			"recipientIdentity": "HIDDEN (postseal-email-v1 salted SHA-256)",
-		},
 	}
 
 	if contractAddr != "" && strings.HasPrefix(contractAddr, "0x") && len(contractAddr) == 42 {
@@ -256,8 +283,6 @@ func handleSpyInspect(w http.ResponseWriter, r *http.Request) {
 			result["bytecodeBytes"] = (len(codeStr) - 2) / 2
 		}
 
-		// Selector for getIntentEncryptedHandles(uint256): keccak256("getIntentEncryptedHandles(uint256)")[0:4]
-		// Precomputed below in deploy/frontend; if intentId > 0 we also return raw eth_call if requested.
 		if req.IntentID > 0 {
 			// getIntentEncryptedHandles(uint256) => 0x739ec441
 			callData := fmt.Sprintf("0x739ec441%064x", req.IntentID)
@@ -275,10 +300,81 @@ func handleSpyInspect(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+
+			// getIntentMeta(uint256) => 0xb7725957
+			metaCall := fmt.Sprintf("0xb7725957%064x", req.IntentID)
+			metaRaw, metaErr := rpcCall(rpcURL, "eth_call", []any{
+				map[string]string{"to": contractAddr, "data": metaCall},
+				"latest",
+			})
+			if metaErr == nil {
+				hexMeta := strings.TrimPrefix(strings.Trim(string(metaRaw), "\""), "0x")
+				if len(hexMeta) >= 512 {
+					senderWord := hexMeta[0:64]
+					senderAddr := "0x" + senderWord[24:64]
+					if senderAddr != "0x0000000000000000000000000000000000000000" {
+						statusCode := parseUint64Word(hexMeta[64*6 : 64*7])
+						result["onChainMeta"] = map[string]any{
+							"sender":              senderAddr,
+							"tokenIn":             "0x" + hexMeta[64+24:128],
+							"tokenOut":            "0x" + hexMeta[128+24:192],
+							"recipientCommitment": "0x" + hexMeta[192:256],
+							"bidDeadline":         parseUint64Word(hexMeta[256:320]),
+							"claimExpiry":         parseUint64Word(hexMeta[320:384]),
+							"status":              statusLabel(statusCode),
+							"quoteCount":          parseUint64Word(hexMeta[448:512]),
+						}
+					}
+				}
+			}
 		}
 	}
 
 	writeJSON(w, http.StatusOK, result)
+}
+
+func handleNearTokens(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		writeJSON(w, http.StatusNoContent, nil)
+		return
+	}
+	baseURL := envOr("ONE_CLICK_BASE_URL", defaultOneClickBase)
+	cli := fetch.NewClient()
+	req, err := fetch.NewRequest(context.Background(), http.MethodGet, baseURL+"/v0/tokens", nil)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	resp, err := cli.Do(req, nil)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+
+	var all []map[string]any
+	if err := json.Unmarshal(raw, &all); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "invalid 1Click token response"})
+		return
+	}
+
+	bscTokens := make([]map[string]any, 0, 12)
+	for _, t := range all {
+		if bc, _ := t["blockchain"].(string); bc == "bsc" {
+			sym, _ := t["symbol"].(string)
+			if !strings.Contains(sym, "DEPRECATED") {
+				bscTokens = append(bscTokens, t)
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mainnetOnly":      true,
+		"testnetAvailable": false,
+		"endpoint":         baseURL + "/v0/tokens",
+		"bscTokens":        bscTokens,
+	})
 }
 
 type nearQuoteReq struct {
@@ -304,27 +400,30 @@ func handleNearQuotePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.OriginAsset == "" {
-		req.OriginAsset = "nep141:wrap.near"
+		req.OriginAsset = "nep141:bnb-0x55d398326f99059ff775485246999027b3197955.omdep.near"
 	}
 	if req.DestAsset == "" {
 		req.DestAsset = "nep141:wrap.near"
 	}
 	if req.AmountUnits == "" {
-		req.AmountUnits = "515000000"
+		req.AmountUnits = "500000000000000000000"
+	}
+	if req.PayoutAddress == "" {
+		req.PayoutAddress = "postseal.near"
 	}
 
 	quotePayload := map[string]any{
-		"dry":           true,
-		"swapType":      "EXACT_INPUT",
+		"dry":               true,
+		"swapType":          "EXACT_INPUT",
 		"slippageTolerance": 100,
-		"originAsset":   req.OriginAsset,
-		"depositType":   "CONFIDENTIAL_INTENTS",
-		"destinationAsset": req.DestAsset,
-		"amount":        req.AmountUnits,
-		"refundTo":      req.PayoutAddress,
-		"refundType":    "CONFIDENTIAL_INTENTS",
-		"recipient":     req.PayoutAddress,
-		"recipientType": "CONFIDENTIAL_INTENTS",
+		"originAsset":       req.OriginAsset,
+		"depositType":       "CONFIDENTIAL_INTENTS",
+		"destinationAsset":  req.DestAsset,
+		"amount":            req.AmountUnits,
+		"refundTo":          req.PayoutAddress,
+		"refundType":        "CONFIDENTIAL_INTENTS",
+		"recipient":         req.PayoutAddress,
+		"recipientType":     "CONFIDENTIAL_INTENTS",
 	}
 
 	apiKey := envOr("ONE_CLICK_API_KEY", "")
@@ -333,7 +432,7 @@ func handleNearQuotePreview(w http.ResponseWriter, r *http.Request) {
 	if apiKey != "" {
 		body, _ := json.Marshal(quotePayload)
 		cli := fetch.NewClient()
-		httpReq, _ := fetch.NewRequest(rCtx(), http.MethodPost, baseURL+"/v0/quote", bytes.NewReader(body))
+		httpReq, _ := fetch.NewRequest(context.Background(), http.MethodPost, baseURL+"/v0/quote", bytes.NewReader(body))
 		httpReq.Header.Set("Content-Type", "application/json")
 		httpReq.Header.Set("X-API-Key", apiKey)
 		resp, err := cli.Do(httpReq, nil)
@@ -343,25 +442,22 @@ func handleNearQuotePreview(w http.ResponseWriter, r *http.Request) {
 			var parsed any
 			_ = json.Unmarshal(raw, &parsed)
 			writeJSON(w, resp.StatusCode, map[string]any{
-				"mode":     "LIVE_1CLICK",
-				"endpoint": baseURL + "/v0/quote",
-				"request":  quotePayload,
-				"response": parsed,
+				"mode":        "LIVE_MAINNET_1CLICK",
+				"mainnetOnly": true,
+				"endpoint":    baseURL + "/v0/quote",
+				"request":     quotePayload,
+				"response":    parsed,
 			})
 			return
 		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"mode":     "READY_FOR_1CLICK_KEY",
-		"endpoint": baseURL + "/v0/quote",
-		"note":     "BSC Testnet entry/exit is shielded in Zama ERC-7984. Set ONE_CLICK_API_KEY secret on Cloudflare Worker for live NEAR Mainnet 1Click execution.",
-		"request":  quotePayload,
+		"mode":        "MAINNET_PAYLOAD_PREVIEW",
+		"mainnetOnly": true,
+		"endpoint":    baseURL + "/v0/quote",
+		"request":     quotePayload,
 	})
-}
-
-func rCtx() context.Context {
-	return context.Background()
 }
 
 func main() {
@@ -369,6 +465,7 @@ func main() {
 	mux.HandleFunc("/api/health", handleHealth)
 	mux.HandleFunc("/api/commitment", handleCommitment)
 	mux.HandleFunc("/api/spy/inspect", handleSpyInspect)
+	mux.HandleFunc("/api/near/tokens", handleNearTokens)
 	mux.HandleFunc("/api/near/quote-preview", handleNearQuotePreview)
 	workers.Serve(mux)
 }

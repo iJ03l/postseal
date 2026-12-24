@@ -1,55 +1,36 @@
-# Postseal Sealed Intents (BNB Privacy Hackathon)
+# Postseal Sealed Intents (BNB Chain + Zama fhEVM)
 
-**Solving the "Glass Door" privacy threat on DeFi & cross-chain intents — combining Zama fhEVM (ERC-7984) on BNB Smart Chain Testnet, Postseal Groth16 ZK email claims, and NEAR Confidential Intents.**
+**MEV-resistant blind solver auctions and private email claims on BNB Smart Chain Testnet (Chain ID 97).**
 
-## The Problem: The "Glass Door" Threat on Intents
+## How It Works
 
-Intent protocols (NEAR Intents, CoW, UniswapX, 1Click) still leak critical privacy at the entry/exit and RFQ layers:
-1. **Solver RFQ Leakage (Intent MEV):** Users broadcast plaintext order size and slippage limits to solvers, enabling front-running and spread widening.
-2. **Entry/Exit Amount & Timing Correlation:** Even when cross-chain settlement occurs on a private shard (`intents.far`), public entry and exit legs reveal exact amounts and timestamps, linking sender to recipient.
-3. **Recipient Identity Exposure:** Paying a recipient on-chain exposes who received funds and how much.
+1. **Send (BSC Testnet — Zama fhEVM + ERC-7984):** Sender encrypts `amountIn` and hidden reserve `minAmountOut` (`euint64`) using `@zama-fhe/sdk` and locks `cUSDT` against a `postseal-email-v1` salted SHA-256 commitment.
+2. **Solve (Blind RFQ Auction):** Registered solvers submit encrypted `cBNB` quotes without seeing order size, reserve price, or competing bids.
+3. **Settle (Branchless Single-Tx FHE):** `settleIntent` evaluates `FHE.gt`, `FHE.ge`, and `FHE.select` across participating solvers in one atomic transaction. Only a solver who transfers their full quoted `cBNB` receives `cUSDT`; losers settle encrypted `0`. Unmet reserves or underfunded solvers trigger an automatic encrypted refund to the sender.
+4. **Claim (Salted Commitment / BN254 Groth16):** Recipient proves commitment or Groth16 proof (`Groth16ClaimVerifier.sol` via BSC `0x06–0x08` precompiles), receives encrypted `cBNB`, and decrypts via Zama ACL.
 
-## The Breakthrough Architecture
+## How NEAR Intents Connects (Mainnet Only)
 
-1. **Encrypted Intent Escrow (`PostsealSealedIntents.sol` + Zama fhEVM `euint64` / ERC-7984):**
-   - Sender locks confidential ERC-7984 tokens (`cUSDT`) with an FHE-encrypted `amountIn`, FHE-encrypted reserve `minAmountOut`, and a Postseal v0.1 salted email commitment (`SHA-256("postseal-email-v1" || salt || len || paddedEmail)`).
-   - Zero plaintext amounts, reserve prices, or emails touch the chain.
-2. **Blind Solver Auction (Zero RFQ Leakage):**
-   - Registered solvers submit FHE-encrypted quotes (`euint64 quoteOut`) without seeing the user's size, reserve price, or competing bids.
-3. **Branchless Single-Tx Homomorphic Settlement:**
-   - `settleIntent(intentId)` homomorphically evaluates `FHE.gt`, `FHE.ge`, and `FHE.select` across all participating solvers in **one atomic transaction** (no async KMS decryption callback needed!).
-   - Every participating solver executes an indistinguishable encrypted ERC-7984 transfer: the winning solver transfers `quoteOut` and receives `amountIn`; losing solvers transfer encrypted `0`. If the hidden reserve is unmet, the sender is automatically refunded `amountIn` without ever revealing the reserve price.
-4. **Private ZK Claim + NEAR Confidential Intents Cross-Chain Rail:**
-   - Recipient claims their encrypted ERC-7984 balance via `Groth16ClaimVerifier.sol` (BN254 precompiles `0x06–0x08`) or commitment proof, decrypting their private balance with Zama ACL.
-   - Connects directly to `postseal`'s existing NEAR 1Click `CONFIDENTIAL_INTENTS` flow (`web/shield.js`) with the BNB Chain entry/exit leg now encrypted.
+`intents.near` (`1click.chaindefuser.com`) **has no testnet**, and on mainnet its foreign-to-foreign flows expose origin/destination amounts and timing on the public chain before bridging into NEAR's private shard (`intents.far`).
 
-## Official Zama Protocol Registry Addresses (BSC Testnet · Chain ID 97)
+- **BSC Testnet:** Full end-to-end flow settles natively in Zama `ERC-7984` (`cUSDT` ↔ `cBNB`).
+- **Mainnet Extension:** `PostsealSealedIntents` shields the BNB origin/exit leg before 1Click `CONFIDENTIAL_INTENTS` execution.
 
-Configured automatically in [`contracts/ZamaBscConfig.sol`](contracts/ZamaBscConfig.sol):
-- **ACL Host (`BNB_ACL_HOST`):** `0x9Adac873Ae2f737AF011f0778305Cff0B220ac36`
-- **Coprocessor (`BNB_FHEVM_EXECUTOR`):** `0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08`
-- **KMS Verifier (`BNB_KMS_VERIFIER`):** `0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB`
-- **Official `cUSDCMock`:** `0xbD875FBC6048461f703691793049Da082CeF9e78`
+## Official Zama BSC Testnet Registry (`chainId: 97`)
 
-## Quickstart (Local FHEVM Tests, Demo UI & BSC Testnet Deploy)
+Configured in [`contracts/ZamaBscConfig.sol`](contracts/ZamaBscConfig.sol):
+- `BNB_ACL_HOST`: `0x9Adac873Ae2f737AF011f0778305Cff0B220ac36`
+- `BNB_FHEVM_EXECUTOR`: `0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08`
+- `BNB_KMS_VERIFIER`: `0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB`
+- `BNB_CONFIDENTIAL_USDC_MOCK`: `0xbD875FBC6048461f703691793049Da082CeF9e78`
 
-> Requires Node.js v22+.
+## Commands (Node.js v22+)
 
 ```bash
-cd bnb
 npm install --legacy-peer-deps
+npm test                           # 5/5 FHEVM tests passing
 
-# 1. Compile & run full FHEVM encrypted test suite (blind auction, branchless settlement,
-#    below-reserve homomorphic refund, private claim, expiry refund)
-npm run compile
-npm test
-
-# 2. Launch the split-screen "User/Solver View vs. Live MEV / Chain-Spy View" demo
-npm run serve:demo
-# Open http://localhost:4173
-
-# 3. Deploy live to BNB Smart Chain Testnet (Chain ID 97)
-cp .env.example .env
-# Add your funded BSC Testnet private key to BSC_TESTNET_PRIVATE_KEY in .env
-npm run deploy:bsc
+node scripts/setup-wallet.cjs      # Creates gitignored bnb/.env deployer; fund >= 0.05 tBNB
+npm run deploy:bsc                 # Deploys cUSDT, cBNB, Groth16ClaimVerifier, PostsealSealedIntents
+node scripts/e2e-bsc.cjs           # Executes full live BSC Testnet E2E via Zama relayer
 ```

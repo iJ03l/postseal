@@ -324,4 +324,57 @@ describe("PostsealSealedIntents (Zama fhEVM + Blind Solver Auction + Postseal Cl
     );
     expect(await decryptBalance(cUSDT, sender)).to.equal(1000n * ONE);
   });
+
+  it("blocks underfunded solver from stealing tokenIn and refunds sender atomically", async function () {
+    const intentsAddr = await sealedIntents.getAddress();
+    const latestBlock = await ethers.provider.getBlock("latest");
+    const bidDeadline = latestBlock.timestamp + 60;
+    const claimExpiry = latestBlock.timestamp + 3600;
+
+    const salt = "0x" + crypto.randomBytes(32).toString("hex");
+    const commitment = computePostsealCommitment(salt, "dave@gmail.com");
+
+    const encIntent = await fhevm
+      .createEncryptedInput(intentsAddr, sender.address)
+      .add64(250n * ONE)
+      .add64(240n * ONE)
+      .encrypt();
+
+    await (
+      await sealedIntents
+        .connect(sender)
+        .createSealedIntent(
+          await cUSDT.getAddress(),
+          await cBNB.getAddress(),
+          encIntent.handles[0],
+          encIntent.handles[1],
+          encIntent.inputProof,
+          commitment,
+          bidDeadline,
+          claimExpiry,
+          ""
+        )
+    ).wait();
+
+    // Solver A holds 1000 cBNB but bids 5000 cBNB (insufficient balance)
+    const encQuoteA = await fhevm
+      .createEncryptedInput(intentsAddr, solverA.address)
+      .add64(5000n * ONE)
+      .encrypt();
+    await (
+      await sealedIntents
+        .connect(solverA)
+        .submitSealedQuote(1, encQuoteA.handles[0], encQuoteA.inputProof)
+    ).wait();
+
+    await ethers.provider.send("evm_increaseTime", [65]);
+    await ethers.provider.send("evm_mine", []);
+
+    await (await sealedIntents.settleIntent(1)).wait();
+
+    // Solver A receives 0 cUSDT and keeps 1000 cBNB; sender automatically refunded full 1000 cUSDT!
+    expect(await decryptBalance(cUSDT, solverA)).to.equal(0n);
+    expect(await decryptBalance(cBNB, solverA)).to.equal(1000n * ONE);
+    expect(await decryptBalance(cUSDT, sender)).to.equal(1000n * ONE);
+  });
 });

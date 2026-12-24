@@ -13,28 +13,33 @@ postseal is an SDK plus a sealed-server image for paying a Gmail or Google Works
 
 ---
 
-## BNB Privacy Hackathon — Postseal Sealed Intents (BNB Chain + Zama fhEVM + NEAR Confidential Intents)
+## BNB Privacy Hackathon — Postseal Sealed Intents
 
-> **Solves the "Glass Door" privacy threat on DeFi & cross-chain intents:** even when cross-chain settlement runs on a private shard (`intents.far`), public entry/exit chains and RFQ solver networks leak order sizes, slippage floors, losing quotes, and recipient identities.
+**Private DeFi & Email-Claim Intents on BNB Chain (Zama fhEVM + Cash App UI + Go Cloudflare Worker)**
 
-### Breakthrough Architecture
-- **Encrypted Intent Escrow & ERC-7984 (`bnb/contracts/PostsealSealedIntents.sol`, `bnb/contracts/ConfidentialToken.sol`):** Users lock confidential ERC-7984 tokens (`cUSDT` / `cBNB`) on **BNB Smart Chain Testnet (Chain ID 97)** using Zama fhEVM (`euint64 amountIn`, hidden reserve `euint64 minAmountOut`) bound to a `postseal-email-v1` salted commitment.
-- **Blind Solver Auction & Single-Tx Branchless Homomorphic Settlement:** Solvers submit FHE-encrypted quotes without seeing order size, reserve price, or competing bids. `settleIntent` homomorphically compares quotes (`FHE.gt`), verifies the hidden reserve (`FHE.ge`), and executes indistinguishable encrypted ERC-7984 transfers across all participating solvers in **one atomic transaction** (winner settles real amount, losers settle encrypted `0`; unmet reserve refunds sender automatically).
-- **Native BN254 Groth16 & Commitment Verifier (`bnb/contracts/Groth16ClaimVerifier.sol`):** Verifies `postseal-email-v1` commitments and Groth16 proofs via BSC native `bn256` precompiles (`0x06–0x08`).
-- **Free Cloudflare Full-Stack App (`apps/sealed-intents/`):**
-  - **Go Cloudflare Worker Backend (`apps/sealed-intents/backend/main.go`):** Compiled to WebAssembly (`syumai/workers`) serving `/api/health`, `/api/commitment`, `/api/spy/inspect` (live BSC Testnet RPC Chain-Spy inspector), and `/api/near/quote-preview` (NEAR Confidential Intents 1Click rail).
-  - **TypeScript Frontend (`apps/sealed-intents/src/`):** Simple Vite + TypeScript split-screen app (**End-to-End Flow vs. Live MEV / Chain-Spy Observer**) with BSC Testnet wallet support and a live Public vs. Sealed comparison toggle.
+### How It Works (And How NEAR Intents Fits)
+- **Live on BSC Testnet (Chain ID 97):** `PostsealSealedIntents` runs natively on BNB Smart Chain Testnet using **Zama fhEVM (`euint64` / ERC-7984)** and **Salted Email Commitments (`postseal-email-v1`)**.
+  1. **Send:** Sender encrypts `amountIn` + reserve `minAmountOut` client-side (`@zama-fhe/sdk`), locks `cUSDT`, and commits the recipient's email (`SHA-256`).
+  2. **Solve:** Registered solvers submit FHE-encrypted `cBNB` quotes without seeing order size, reserve price, or competing bids.
+  3. **Settle:** A single atomic BSC transaction (`settleIntent`) picks the highest valid quote inside FHE (`FHE.gt`, `FHE.ge`, `FHE.select`), executes indistinguishable encrypted ERC-7984 transfers across solvers, and refunds the sender if the reserve is unmet or a solver is underfunded.
+  4. **Claim:** Recipient verifies their email commitment (or Groth16 proof via BSC native `bn256` precompiles `0x06–0x08`) and decrypts their `cBNB` balance via Zama ACL.
+- **How NEAR Intents Connects (Mainnet Only):** NEAR Intents (`intents.near` / `1click.chaindefuser.com`) **has no testnet**, and on mainnet its foreign-to-foreign flows leak BNB-side entry/exit amounts before entering NEAR's private shard (`intents.far`). Postseal seals the BNB leg in FHE first, then routes cross-chain via 1Click `CONFIDENTIAL_INTENTS` on mainnet (`NEAR Rail` tab previews live mainnet BSC tokens from `1click.chaindefuser.com/v0/tokens`).
 
-### Run & Deploy (Requires Node.js v22+ and Go 1.24+)
+### Stack & Live URL
+- **Free Cloudflare App:** [https://postseal-sealed-intents.idahorjoel.workers.dev](https://postseal-sealed-intents.idahorjoel.workers.dev)
+  - **Go Cloudflare Worker (`apps/sealed-intents/backend/main.go`):** Compiled to WebAssembly (`syumai/workers`), serving `/api/health`, `/api/commitment`, `/api/spy/inspect` (live BSC Testnet RPC inspector), `/api/near/tokens`, and `/api/near/quote-preview`.
+  - **TypeScript Frontend (`apps/sealed-intents/src/`):** Cash App Design System UI (`Satoshi` custom font, `#00D632` Jewel logo, `#0D0E10` Chain Spy card) with `@zama-fhe/sdk` + `viem`.
+- **Smart Contracts (`bnb/contracts/`):** [`PostsealSealedIntents.sol`](bnb/contracts/PostsealSealedIntents.sol), [`ConfidentialToken.sol`](bnb/contracts/ConfidentialToken.sol), [`Groth16ClaimVerifier.sol`](bnb/contracts/Groth16ClaimVerifier.sol), [`ZamaBscConfig.sol`](bnb/contracts/ZamaBscConfig.sol).
 
 ```bash
-# 1. Run Zama fhEVM encrypted smart contract tests (4/4 passing)
+# 1. Run Zama fhEVM encrypted smart contract tests (5/5 passing)
 npm install --prefix bnb --legacy-peer-deps
 npm test --prefix bnb
 
-# 2. Deploy contracts to BNB Smart Chain Testnet (Chain ID 97)
-cp bnb/.env.example bnb/.env   # set BSC_TESTNET_PRIVATE_KEY
+# 2. Deploy & run live E2E on BNB Smart Chain Testnet (Node 22+)
+node bnb/scripts/setup-wallet.cjs   # generates gitignored bnb/.env deployer; fund >= 0.05 tBNB
 npm run deploy:bsc --prefix bnb
+node bnb/scripts/e2e-bsc.cjs
 
 # 3. Build & deploy TypeScript frontend + Go backend on Free Cloudflare Workers
 npm install --prefix apps/sealed-intents
@@ -42,7 +47,7 @@ npm run build:all --prefix apps/sealed-intents
 npm run deploy --prefix apps/sealed-intents
 ```
 
-See [`bnb/README.md`](bnb/README.md) for official Zama BSC Testnet Protocol Registry addresses and detailed architecture notes.
+See [`bnb/README.md`](bnb/README.md) for Zama BSC Testnet Protocol Registry addresses.
 
 ---
 

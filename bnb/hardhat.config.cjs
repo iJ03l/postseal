@@ -5,7 +5,7 @@ require("@fhevm/hardhat-plugin");
 
 const BSC_TESTNET_RPC_URL =
   process.env.BSC_TESTNET_RPC_URL ||
-  "https://data-seed-prebsc-1-s1.binance.org:8545";
+  "https://bsc-testnet-rpc.publicnode.com";
 
 const accounts = process.env.BSC_TESTNET_PRIVATE_KEY
   ? [

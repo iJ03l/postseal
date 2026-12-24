@@ -3,186 +3,174 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Postseal Sealed Intents — BNB Privacy Hackathon</title>
+  <title>Postseal</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <div class="logo-mark">PS</div>
-      <div>
-        <h1>Postseal Sealed Intents</h1>
-        <p>Branchless FHE Solver Auctions on BNB Testnet + Postseal ZK Claims + NEAR Confidential Intents</p>
-      </div>
-    </div>
-    <div class="badges">
-      <span class="badge bnb">BNB Testnet (97)</span>
-      <span class="badge zama">Zama fhEVM · ERC-7984</span>
-      <span class="badge near">NEAR Confidential Intents</span>
-      <span class="badge go" id="runtimeBadge">Go Edge Backend: Checking...</span>
-      <button id="btnWallet" class="btn secondary">Connect BSC Wallet</button>
-      <button id="btnReset" class="btn secondary">Reset</button>
+    <a class="brand" href="/">
+      <img src="/logo.svg" alt="Postseal" class="jewel" />
+      <span class="wordmark">Postseal</span>
+    </a>
+    <div class="top-actions">
+      <span id="chainChip" class="chip">BSC Testnet · 97</span>
+      <button id="btnWallet" class="pill-btn dark">Connect Wallet</button>
     </div>
   </header>
 
-  <section class="controls-bar">
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-      <span style="font-size:12px;color:var(--muted);font-weight:600;">COMPARE MODE:</span>
-      <div class="toggle-group">
-        <button id="modeSealed" class="toggle-btn active">Postseal Sealed Intent (FHE + ZK)</button>
-        <button id="modePublic" class="toggle-btn">Standard Public Intent (Vulnerable)</button>
+  <main class="shell">
+    <!-- LEFT: CASH APP ACTION CARD -->
+    <section class="card light-card">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="send">Send</button>
+        <button class="tab" data-tab="solve">Solve</button>
+        <button class="tab" data-tab="claim">Claim</button>
+        <button class="tab" data-tab="rail">NEAR Rail</button>
+      </nav>
+
+      <!-- SEND TAB -->
+      <div class="pane active" id="pane-send">
+        <div class="chip-row">
+          <span class="bal-label">cUSDT <strong id="balCUSDT">•••</strong></span>
+          <div class="chip-actions">
+            <button id="btnRevealUsdt" class="chip-btn">Reveal</button>
+            <button id="btnMintUsdt" class="chip-btn">Mint 1,000</button>
+          </div>
+        </div>
+
+        <div class="hero-amount">
+          <input id="amountIn" type="number" value="500" min="1" aria-label="Amount" />
+          <span class="unit">cUSDT</span>
+        </div>
+
+        <div class="field-group">
+          <label class="field">
+            <span>Min Out (cBNB)</span>
+            <input id="minAmountOut" type="number" value="480" min="1" />
+          </label>
+          <label class="field">
+            <span>To (Email)</span>
+            <input id="recipientEmail" type="email" value="alice@gmail.com" />
+          </label>
+        </div>
+
+        <button id="btnSend" class="pill-btn green full">Seal &amp; Send</button>
+        <div id="sendOut" class="result-pill" style="display:none;"></div>
       </div>
-    </div>
-    <div id="deploymentBanner" style="font-family:var(--mono);font-size:11px;color:var(--muted);">
-      Querying Go Cloudflare Worker /api/health...
-    </div>
-  </section>
 
-  <main class="layout">
-    <!-- LEFT PANE: SENDER / BLIND SOLVERS / RECIPIENT -->
-    <section class="panel">
-      <div class="panel-header">
-        <h2>End-to-End Intent Flow</h2>
-        <span id="flowBadge" class="status-pill">Ready</span>
+      <!-- SOLVE TAB -->
+      <div class="pane" id="pane-solve">
+        <div class="chip-row">
+          <span class="bal-label">cBNB <strong id="balCBNB">•••</strong></span>
+          <div class="chip-actions">
+            <button id="btnMintBnb" class="chip-btn">Mint 1,000</button>
+            <button id="btnRegSolver" class="chip-btn">Register Solver</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field">
+            <span>Intent #</span>
+            <input id="solveIntentId" type="number" value="1" min="1" />
+          </label>
+          <label class="field">
+            <span>Quote (cBNB)</span>
+            <input id="quoteOut" type="number" value="515" min="1" />
+          </label>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnQuote" class="pill-btn dark full">Submit Quote</button>
+          <button id="btnSettle" class="pill-btn green full">Settle</button>
+        </div>
+        <div id="solveOut" class="result-pill" style="display:none;"></div>
       </div>
-      <div class="panel-body">
 
-        <div class="step-card" id="walletCard" style="display:none;">
-          <div class="step-title">
-            <h3><span class="step-num">0</span> Live BSC Testnet Actions</h3>
-            <span id="walletStatus" class="status-pill ok">Connected</span>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="btnFaucetMint" class="btn secondary">Mint 1,000 Testnet cUSDT</button>
-            <button id="btnRegisterSolver" class="btn secondary">Register Wallet as Solver</button>
-            <button id="btnLiveInspect" class="btn secondary">Inspect Live BSC Contract (Go Edge)</button>
-          </div>
-          <div id="walletMeta" class="meta-box" style="display:none;"></div>
+      <!-- CLAIM TAB -->
+      <div class="pane" id="pane-claim">
+        <div class="chip-row">
+          <span class="bal-label">cBNB <strong id="claimBal">•••</strong></span>
+          <button id="btnRevealBnb" class="chip-btn">Reveal Balance</button>
         </div>
 
-        <!-- STEP 1 -->
-        <div class="step-card" id="step1Card">
-          <div class="step-title">
-            <h3><span class="step-num">1</span> Sender Seals Intent (Go Edge Commitment + FHE)</h3>
-            <span id="step1Status" class="status-pill">Pending</span>
-          </div>
-          <div class="grid-2">
-            <label>
-              Input Amount (cUSDT)
-              <input id="amountIn" type="number" value="500" min="1" />
-            </label>
-            <label>
-              Hidden Reserve Min Output (cBNB)
-              <input id="minAmountOut" type="number" value="480" min="1" />
-            </label>
-            <label>
-              Recipient Email (Salted Commitment)
-              <input id="recipientEmail" type="email" value="alice@gmail.com" />
-            </label>
-            <label>
-              Cross-Chain Settlement Rail
-              <select id="nearRoute">
-                <option value="near-intents:CONFIDENTIAL_INTENTS">NEAR Confidential Intents (1Click)</option>
-                <option value="bsc-only:ERC7984">BSC Testnet Local ERC-7984 Only</option>
-              </select>
-            </label>
-          </div>
-          <button id="btnCreateIntent" class="btn">Compute Postseal Commitment (Go Worker) &amp; Seal Intent</button>
-          <div id="step1Meta" class="meta-box" style="display:none;"></div>
+        <div class="field-group">
+          <label class="field">
+            <span>Intent #</span>
+            <input id="claimIntentId" type="number" value="1" min="1" />
+          </label>
+          <label class="field">
+            <span>Email</span>
+            <input id="claimEmail" type="email" value="alice@gmail.com" />
+          </label>
+          <label class="field">
+            <span>Salt</span>
+            <input id="claimSalt" type="text" placeholder="0x..." />
+          </label>
+          <label class="field">
+            <span>Payout</span>
+            <input id="payoutAddr" type="text" placeholder="0x..." />
+          </label>
         </div>
 
-        <!-- STEP 2 -->
-        <div class="step-card" id="step2Card">
-          <div class="step-title">
-            <h3><span class="step-num">2</span> Blind Solver Auction (Zero RFQ Leakage)</h3>
-            <span id="step2Status" class="status-pill">Waiting for Step 1</span>
+        <button id="btnClaim" class="pill-btn green full">Claim cBNB</button>
+        <div id="claimOut" class="result-pill" style="display:none;"></div>
+      </div>
+
+      <!-- NEAR RAIL TAB -->
+      <div class="pane" id="pane-rail">
+        <div class="rail-rows">
+          <div class="rail-row">
+            <span>BSC Testnet</span>
+            <span class="status-tag ok">Live · Zama FHE</span>
           </div>
-          <div class="grid-2">
-            <label>
-              Solver A Encrypted Quote (cBNB)
-              <input id="quoteA" type="number" value="490" min="1" />
-            </label>
-            <label>
-              Solver B Encrypted Quote (cBNB)
-              <input id="quoteB" type="number" value="515" min="1" />
-            </label>
+          <div class="rail-row">
+            <span>NEAR Intents</span>
+            <span class="status-tag warn">Mainnet Only · No Testnet</span>
           </div>
-          <button id="btnSubmitQuotes" class="btn bnb" disabled>Submit Encrypted Quotes (euint64)</button>
-          <div id="step2Meta" class="meta-box" style="display:none;"></div>
         </div>
 
-        <!-- STEP 3 -->
-        <div class="step-card" id="step3Card">
-          <div class="step-title">
-            <h3><span class="step-num">3</span> Branchless Single-Tx Homomorphic Settlement</h3>
-            <span id="step3Status" class="status-pill">Waiting for Step 2</span>
-          </div>
-          <p class="desc">
-            Evaluates <code>FHE.gt</code>, <code>FHE.ge</code>, and <code>FHE.select</code> across all solvers in one atomic BSC tx.
-            Winner settles real amount; loser settles encrypted <code>0</code>. If reserve is unmet, sender is refunded homomorphically.
-          </p>
-          <button id="btnSettle" class="btn" disabled>Execute Branchless FHE Settlement</button>
-          <div id="step3Meta" class="meta-box" style="display:none;"></div>
-        </div>
+        <div id="nearTokensBox" class="token-pills"></div>
 
-        <!-- STEP 4 -->
-        <div class="step-card" id="step4Card">
-          <div class="step-title">
-            <h3><span class="step-num">4</span> Postseal ZK Claim &amp; NEAR Confidential Rail</h3>
-            <span id="step4Status" class="status-pill">Waiting for Step 3</span>
-          </div>
-          <div class="grid-2">
-            <label>
-              Claimant Email Verification
-              <input id="claimEmail" type="email" value="alice@gmail.com" />
-            </label>
-            <label>
-              Fresh Payout Wallet (BSC)
-              <input id="payoutAddr" type="text" value="0x70997970C51812dc3A010C7d01b50e0d17dc79C8" />
-            </label>
-          </div>
-          <button id="btnClaim" class="btn near" disabled>Verify Commitment (Go Edge), Decrypt Balance &amp; Build NEAR 1Click Quote</button>
-          <div id="step4Meta" class="meta-box" style="display:none;"></div>
-        </div>
-
+        <button id="btnNearQuote" class="pill-btn dark full">Preview Mainnet Quote</button>
+        <pre id="nearQuoteOut" class="code-out" style="display:none;"></pre>
       </div>
     </section>
 
-    <!-- RIGHT PANE: LIVE MEV / CHAIN-SPY OBSERVER -->
-    <section class="panel">
-      <div class="panel-header">
-        <h2>Live MEV / Chain-Spy Observer (Go Edge RPC)</h2>
-        <span id="leakBadge" class="status-pill ok">0% Leaked</span>
+    <!-- RIGHT: CASH APP OBSIDIAN CHAIN-SPY CARD -->
+    <section class="card dark-card">
+      <div class="spy-head">
+        <h2>Chain Spy</h2>
+        <div class="seg">
+          <button id="modeSealed" class="seg-btn active">Sealed</button>
+          <button id="modePublic" class="seg-btn">Public</button>
+        </div>
       </div>
-      <div class="panel-body">
-        <div class="scorecard">
-          <div class="metric safe" id="mAmount">
-            <div class="label">Order Size (amountIn)</div>
-            <div class="val">HIDDEN (euint64)</div>
-          </div>
-          <div class="metric safe" id="mReserve">
-            <div class="label">Slippage / Reserve</div>
-            <div class="val">HIDDEN (euint64)</div>
-          </div>
-          <div class="metric safe" id="mQuotes">
-            <div class="label">Solver Quotes &amp; Winner</div>
-            <div class="val">HIDDEN (Branchless)</div>
-          </div>
-          <div class="metric safe" id="mEmail">
-            <div class="label">Recipient Identity</div>
-            <div class="val">HIDDEN (Salted SHA-256)</div>
-          </div>
-        </div>
 
-        <button id="btnRefreshSpy" class="btn secondary" style="width:100%;">
-          Query Live BSC Testnet RPC via Go Cloudflare Worker (/api/spy/inspect)
-        </button>
-
-        <div class="terminal" id="spyTerminal">
-          <div class="log-entry">
-            <span class="log-tag">[CHAIN-SPY]</span> Connected to Go Cloudflare Worker edge inspector.<br/>
-            <span class="log-dim">Toggle "Standard Public Intent" above to compare what MEV bots steal today vs. Postseal Sealed Intents.</span>
-          </div>
+      <div class="audit-list">
+        <div class="audit-row">
+          <span>Amount</span>
+          <span id="rowAmount" class="audit-val safe">HIDDEN</span>
         </div>
+        <div class="audit-row">
+          <span>Min Out</span>
+          <span id="rowMinOut" class="audit-val safe">HIDDEN</span>
+        </div>
+        <div class="audit-row">
+          <span>Quotes</span>
+          <span id="rowQuotes" class="audit-val safe">HIDDEN</span>
+        </div>
+        <div class="audit-row">
+          <span>Recipient</span>
+          <span id="rowRecipient" class="audit-val safe">HIDDEN</span>
+        </div>
+      </div>
+
+      <div class="spy-rpc">
+        <div class="rpc-head">
+          <span id="rpcBlock">BSC Block —</span>
+          <button id="btnInspect" class="rpc-btn">Inspect</button>
+        </div>
+        <div id="spyFeed" class="spy-feed"></div>
       </div>
     </section>
   </main>

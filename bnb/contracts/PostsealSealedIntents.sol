@@ -23,7 +23,7 @@ import {Groth16ClaimVerifier} from "./Groth16ClaimVerifier.sol";
  *            optionally route cross-chain via NEAR Confidential Intents without entry/exit leaks.
  */
 contract PostsealSealedIntents is ZamaBscConfig {
-    uint8 public constant MAX_QUOTES_PER_INTENT = 8;
+    uint8 public constant MAX_QUOTES_PER_INTENT = 4;
 
     enum IntentStatus {
         Open,
@@ -251,17 +251,21 @@ contract PostsealSealedIntents is ZamaBscConfig {
         address tokenInAddr = address(intent.tokenIn);
         address tokenOutAddr = address(intent.tokenOut);
         euint64 totalOutReceived = zero;
+        ebool anyFilled = FHE.asEbool(false);
 
         // Branchless settlement across all participating solvers:
-        // - Winning solver (if reserve met): sends quote[i] of tokenOut, receives amountIn of tokenIn
-        // - All other solvers (or all solvers if reserve unmet): transfer encrypted 0
+        // - Winning solver (if reserve met & positive quote): pulls quote[i] of tokenOut
+        // - Only if solver actually transferred full quote[i] (pulled == q) does solver receive amountIn
+        // - All other solvers (or underfunded cheating solvers): settle encrypted 0
         for (uint8 i = 0; i < n; i++) {
             address solver = intent.solvers[i];
             euint64 q = _quotes[intentId][solver];
-            ebool isWinner = FHE.and(meetsReserve, FHE.eq(bestIdx, FHE.asEuint8(i)));
+            ebool isWinner = FHE.and(
+                FHE.and(meetsReserve, FHE.gt(q, zero)),
+                FHE.eq(bestIdx, FHE.asEuint8(i))
+            );
 
             euint64 solverOutPull = FHE.select(isWinner, q, zero);
-            euint64 solverInPay = FHE.select(isWinner, intent.amountIn, zero);
 
             FHE.allowTransient(solverOutPull, tokenOutAddr);
             euint64 pulled = intent.tokenOut.confidentialTransferFrom(
@@ -269,14 +273,17 @@ contract PostsealSealedIntents is ZamaBscConfig {
                 address(this),
                 solverOutPull
             );
+            ebool fullFill = FHE.and(isWinner, FHE.eq(pulled, q));
+            anyFilled = FHE.or(anyFilled, fullFill);
             totalOutReceived = FHE.add(totalOutReceived, pulled);
 
+            euint64 solverInPay = FHE.select(fullFill, intent.amountIn, zero);
             FHE.allowTransient(solverInPay, tokenInAddr);
             intent.tokenIn.confidentialTransfer(solver, solverInPay);
         }
 
-        // If reserve was NOT met, automatically return encrypted amountIn to sender
-        euint64 senderRefund = FHE.select(meetsReserve, zero, intent.amountIn);
+        // If reserve was unmet OR winning solver lacked liquidity, refund encrypted amountIn to sender
+        euint64 senderRefund = FHE.select(anyFilled, zero, intent.amountIn);
         FHE.allowTransient(senderRefund, tokenInAddr);
         intent.tokenIn.confidentialTransfer(intent.sender, senderRefund);
 

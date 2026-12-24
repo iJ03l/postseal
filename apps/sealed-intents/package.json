@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "TypeScript frontend + Go Cloudflare Worker backend for Postseal Sealed Intents on BNB Smart Chain Testnet",
+  "description": "Postseal Sealed Intents — TypeScript Cash App UI + Go Cloudflare Worker",
   "scripts": {
     "build:go": "node scripts/build-go-worker.mjs",
     "build:ui": "tsc --noEmit && vite build",
@@ -14,11 +14,12 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "ethers": "^6.16.0"
+    "@zama-fhe/sdk": "3.10.0",
+    "viem": "^2.30.0"
   },
   "devDependencies": {
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
-    "wrangler": "^4.156.0"
+    "wrangler": "^4.177.0"
   }
 }

@@ -21,6 +21,8 @@ export interface HealthResponse {
     OfficialCUSDCMock: string;
   };
   nearConfidentialIntents: {
+    mainnetOnly: boolean;
+    testnetAvailable: boolean;
     oneClickBaseUrl: string;
     apiKeyConfigured: boolean;
     depositType: string;
@@ -50,14 +52,39 @@ export interface SpyInspectResponse {
     minAmountOutHandle: string;
     settledAmountOutHandle: string;
   };
-  leakageAudit?: Record<string, string>;
+  onChainMeta?: {
+    sender: string;
+    tokenIn: string;
+    tokenOut: string;
+    recipientCommitment: string;
+    bidDeadline: number;
+    claimExpiry: number;
+    status: string;
+    quoteCount: number;
+  };
   error?: string;
+}
+
+export interface NearToken {
+  assetId: string;
+  symbol: string;
+  blockchain: string;
+  decimals: number;
+  price?: number;
+  contractAddress?: string;
+}
+
+export interface NearTokensResponse {
+  mainnetOnly: boolean;
+  testnetAvailable: boolean;
+  endpoint: string;
+  bscTokens: NearToken[];
 }
 
 export interface NearQuotePreviewResponse {
   mode: string;
+  mainnetOnly: boolean;
   endpoint: string;
-  note?: string;
   request: Record<string, unknown>;
   response?: unknown;
 }
