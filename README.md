@@ -73,6 +73,7 @@ Each row is marked real, tested with synthetic data, or not run yet.
 | Claim page served from a sealed TDX machine | Not run yet |
 | Confidential Intents payout | Not run yet. `intents.near` is mainnet only. |
 | Earlier testnet escrow claim and refund | Tested with synthetic data. See `docs/SERVER_PROVER.md`. |
+| Developer-kit testnet claim and refund on the audience-pinned contract | Tested with synthetic data. See `docs/TESTNET.md`. |
 | SDK local commitment, claim link, and webhook helper | Tested locally. Packages are private and unpublished. |
 
 Simulated means a local mock contract. It is not NEAR Intents.
@@ -152,4 +153,4 @@ PROOF_LABEL='SYNTHETIC Groth16 claim proof. Not produced from a Google token.' \
 
 The local setup above is a feasibility setup, not a production ceremony. The committed fixtures are labelled synthetic proofs and verification keys. They are not proving keys.
 
-Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md). The earlier server prover notes are in [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md). The open specification is in [spec/](spec/). The integrator quickstart is in [docs/QUICKSTART.md](docs/QUICKSTART.md). The Phala example is in [docs/PHALA_DEPLOY.md](docs/PHALA_DEPLOY.md). The mainnet payout runbook is in [docs/MAINNET_RUNBOOK.md](docs/MAINNET_RUNBOOK.md).
+Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md). The earlier server prover notes are in [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md). The developer-kit testnet run is in [docs/TESTNET.md](docs/TESTNET.md). The open specification is in [spec/](spec/). The integrator quickstart is in [docs/QUICKSTART.md](docs/QUICKSTART.md). The Phala example is in [docs/PHALA_DEPLOY.md](docs/PHALA_DEPLOY.md). The mainnet payout runbook is in [docs/MAINNET_RUNBOOK.md](docs/MAINNET_RUNBOOK.md).

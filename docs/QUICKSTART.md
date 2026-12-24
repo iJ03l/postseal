@@ -41,4 +41,4 @@ The check reads Google live JWKS, requires your prover URL, and reports Intents 
 
 Create a payment with the SDK. The recipient opens the claim link on the page served by your sealed machine, checks the app name and payout account, and signs in with Google only after attestation succeeds.
 
-A real Google ID token claim is not run yet. Earlier testnet claims used synthetic tokens and a simulator. Those runs are labelled in the status table.
+A real Google ID token claim is not run yet. The developer-kit testnet run in `docs/TESTNET.md` used a synthetic token and the dstack simulator.

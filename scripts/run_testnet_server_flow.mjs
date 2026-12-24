@@ -97,6 +97,11 @@ async function recordCall(steps, label, promise, expectFailure = false) {
   }
 }
 
+if (process.env.SYNTHETIC_RSA_PEM) {
+  const { copyFileSync } = await import("node:fs");
+  copyFileSync(process.env.SYNTHETIC_RSA_PEM, join(outDir, "synthetic-rsa.pem"));
+}
+
 const vk = vkFromSnarkjs(JSON.parse(readFileSync(vkPath, "utf8")));
 const escrowWasm = readFileSync("target/wasm32-unknown-unknown/release/postseal.wasm");
 const mockWasm = readFileSync("target/wasm32-unknown-unknown/release/mock_intents.wasm");
