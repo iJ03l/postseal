@@ -2,6 +2,7 @@ import { PostsealError } from "./errors.js";
 import { assertAccountId, assertAudience, commitEmail, parseSalt, payoutNonce, } from "./email.js";
 import { buildClaimLink } from "./link.js";
 import { claimState, viewFunction } from "./rpc.js";
+import { assertTrustedDeployment } from "./trust.js";
 import { encryptEnvelope } from "./attest.js";
 import { DstackTdxProvider, verifyBeforeToken, } from "./tee.js";
 export class Postseal {
@@ -20,6 +21,12 @@ export class Postseal {
     }
     async pay(input) {
         const send = this.requireSend();
+        if (!this.config.allowUncheckedDeployment) {
+            await assertTrustedDeployment({
+                rpcUrl: this.config.rpcUrl,
+                contractId: this.config.contractId,
+            });
+        }
         const audience = input.audience ?? this.config.audience;
         assertAudience(audience);
         const salt = input.saltHex ? parseSalt(input.saltHex) : undefined;

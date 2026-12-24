@@ -49,6 +49,28 @@ test("published vectors match the core SDK", async () => {
   assert.deepEqual(parseClaimLink(link).saltHex, vectors.commitment.salt_hex);
 });
 
+test("pay refuses a deployment check by default and does not send", async () => {
+  let sent = false;
+  const postseal = createPostseal({
+    contractId: "escrow.testnet",
+    rpcUrl: "http://127.0.0.1:9",
+    audience: TEST_SHARED_AUDIENCE,
+    claimBaseUrl: "https://claim.example/claim.html",
+    send: async () => {
+      sent = true;
+      return { result: 1 };
+    },
+  });
+  await assert.rejects(() =>
+    postseal.pay({
+      email: "recipient@gmail.com",
+      amountYocto: "1",
+      expiryNs: "2000000000000000000",
+    }),
+  );
+  assert.equal(sent, false);
+});
+
 test("pay commits locally and does not send the email", async () => {
   const calls = [];
   const postseal = createPostseal({
@@ -57,6 +79,7 @@ test("pay commits locally and does not send the email", async () => {
     audience: TEST_SHARED_AUDIENCE,
     claimBaseUrl: "https://claim.example/claim.html",
     appName: "Example",
+    allowUncheckedDeployment: true,
     send: async (call) => {
       calls.push(call);
       return { result: 1, transactionHash: "testhash" };
@@ -86,6 +109,7 @@ test("pay can pin a sender audience", async () => {
     rpcUrl: "http://127.0.0.1:9",
     audience: TEST_SHARED_AUDIENCE,
     claimBaseUrl: "https://claim.example/claim.html",
+    allowUncheckedDeployment: true,
     send: async (call) => {
       calls.push(call);
       return { result: "7" };

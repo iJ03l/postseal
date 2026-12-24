@@ -13,6 +13,7 @@ const postseal = createPostseal({
   audience: process.env.AUDIENCE || TEST_SHARED_AUDIENCE,
   claimBaseUrl: process.env.CLAIM_BASE_URL || "https://claim.example/claim.html",
   appName: "Example",
+  allowUncheckedDeployment: true,
   send: async (call) => {
     calls.push(call);
     if (call.method === "create_claim") return { result: 1, transactionHash: "local-example" };
@@ -36,3 +37,4 @@ console.log("claim_link", payment.claimLink);
 console.log("status_method", "get_claim");
 console.log("refund_method", "refund");
 console.log("NOTE local example signer. A testnet run needs a real send function.");
+console.log("NOTE this local example skips the live deployment check. A real payment does not.");

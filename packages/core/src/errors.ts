@@ -12,7 +12,8 @@ export type PostsealErrorCode =
   | "prover_error"
   | "attestation_failed"
   | "simulator_refused"
-  | "measurements_required";
+  | "measurements_required"
+  | "untrusted_deployment";
 
 export class PostsealError extends Error {
   readonly code: PostsealErrorCode;

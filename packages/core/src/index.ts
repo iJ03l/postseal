@@ -33,5 +33,6 @@ export {
   type TeeProvider,
   type TeeQuote,
 } from "./tee.js";
+export { assertTrustedDeployment, publishedContract, type PublishedContract } from "./trust.js";
 export const SPEC_VERSION = "0.1";
 export const TEST_SHARED_AUDIENCE = "synthetic-client.apps.googleusercontent.com";

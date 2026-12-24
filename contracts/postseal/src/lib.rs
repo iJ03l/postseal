@@ -427,6 +427,10 @@ impl Postseal {
         true
     }
 
+    pub fn verifying_key(&self) -> VerifyingKeyJson {
+        self.vk.clone()
+    }
+
     #[payable]
     pub fn create_claim(&mut self, commitment_hex: String, expiry_ns: U64, audience: String) -> u64 {
         let amount = env::attached_deposit();

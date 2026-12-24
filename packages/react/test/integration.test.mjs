@@ -35,6 +35,7 @@ test("the integration pay call commits locally", async () => {
     rpcUrl: "https://rpc.testnet.fastnear.com",
     audience: TEST_SHARED_AUDIENCE,
     claimBaseUrl: "https://claim.example/claim.html",
+    allowUncheckedDeployment: true,
     send: async (call) => {
       calls.push(call);
       return { result: 1 };

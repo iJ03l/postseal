@@ -25,6 +25,7 @@ export type PostsealConfig = {
     expectedMeasurements?: TdxMeasurement[];
     verifyQuote?: QuoteVerifier;
     allowSimulator?: boolean;
+    allowUncheckedDeployment?: boolean;
     send?: SendFn;
 };
 export type PayInput = {

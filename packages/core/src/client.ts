@@ -8,6 +8,7 @@ import {
 } from "./email.js";
 import { buildClaimLink } from "./link.js";
 import { claimState, viewFunction, type ClaimRecord, type ClaimState } from "./rpc.js";
+import { assertTrustedDeployment } from "./trust.js";
 import { encryptEnvelope } from "./attest.js";
 import {
   DstackTdxProvider,
@@ -45,6 +46,7 @@ export type PostsealConfig = {
   expectedMeasurements?: TdxMeasurement[];
   verifyQuote?: QuoteVerifier;
   allowSimulator?: boolean;
+  allowUncheckedDeployment?: boolean;
   send?: SendFn;
 };
 
@@ -98,6 +100,12 @@ export class Postseal {
 
   async pay(input: PayInput): Promise<Payment> {
     const send = this.requireSend();
+    if (!this.config.allowUncheckedDeployment) {
+      await assertTrustedDeployment({
+        rpcUrl: this.config.rpcUrl,
+        contractId: this.config.contractId,
+      });
+    }
     const audience = input.audience ?? this.config.audience;
     assertAudience(audience);
     const salt = input.saltHex ? parseSalt(input.saltHex) : undefined;

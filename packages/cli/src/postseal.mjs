@@ -3,6 +3,7 @@
 // Usage:
 //   node packages/cli/src/postseal.mjs init [dir]
 //   node packages/cli/src/postseal.mjs check [config.json]
+//   node packages/cli/src/postseal.mjs lock [config.json]
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -159,10 +160,44 @@ async function check(path) {
   await checkLock(config);
 }
 
+async function lock(path) {
+  const config = readConfig(path);
+  if (config.nearNetwork !== "testnet") {
+    fail("lock refuses mainnet. Do not run lock on a valuable account.");
+  }
+  if (process.env.POSTSEAL_CONFIRM_LOCK !== "yes") {
+    fail("set POSTSEAL_CONFIRM_LOCK=yes to delete full access keys on this testnet account");
+  }
+  const signerKey = process.env.POSTSEAL_LOCK_KEY;
+  if (!config.contractId || !signerKey) {
+    fail("lock needs contractId and POSTSEAL_LOCK_KEY for a throwaway testnet account");
+  }
+  const keys = await rpc(config, "query", {
+    request_type: "view_access_key_list",
+    finality: "final",
+    account_id: config.contractId,
+  });
+  const full = (keys.result?.keys || []).filter((item) => item.access_key?.permission === "FullAccess");
+  if (!full.length) {
+    console.log("PASS deployment is already locked");
+    return;
+  }
+  const { Account, JsonRpcProvider, KeyPair } = await import("../../../server/node_modules/near-api-js/lib/index.js");
+  const provider = new JsonRpcProvider({ url: config.rpcUrl });
+  const account = new Account(config.contractId, provider, signerKey);
+  for (const item of full) {
+    await account.deleteKey(item.public_key);
+    console.log(`deleted full access key ${item.public_key}`);
+  }
+  console.log("PASS full access keys deleted. Rerun check.");
+}
+
 if (command === "init") {
   await init(process.argv[3] || ".");
 } else if (command === "check") {
   await check(process.argv[3] || "postseal.config.json");
+} else if (command === "lock") {
+  await lock(process.argv[3] || "postseal.config.json");
 } else {
-  fail("usage: postseal init [dir] | postseal check [config.json]");
+  fail("usage: postseal init [dir] | postseal check [config.json] | postseal lock [config.json]");
 }

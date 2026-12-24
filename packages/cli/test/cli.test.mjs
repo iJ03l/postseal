@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -20,6 +20,25 @@ test("init writes empty integrator fields and no default host", () => {
   assert.deepEqual(config.expectedMeasurements, []);
   assert.equal(config.teeProvider, "dstack-tdx");
   assert.equal(JSON.stringify(config).includes("uprail"), false);
+});
+
+test("lock refuses mainnet and refuses to run without confirmation", () => {
+  const dir = mkdtempSync(join(tmpdir(), "postseal-cli-"));
+  spawnSync(process.execPath, [cli, "init", dir], { encoding: "utf8" });
+  const path = join(dir, "postseal.config.json");
+  const config = JSON.parse(readFileSync(path, "utf8"));
+  config.nearNetwork = "mainnet";
+  config.contractId = "escrow.near";
+  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+  const mainnet = spawnSync(process.execPath, [cli, "lock", path], { encoding: "utf8" });
+  assert.equal(mainnet.status, 1);
+  assert.match(mainnet.stderr, /refuses mainnet/);
+
+  config.nearNetwork = "testnet";
+  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+  const unconfirmed = spawnSync(process.execPath, [cli, "lock", path], { encoding: "utf8" });
+  assert.equal(unconfirmed.status, 1);
+  assert.match(unconfirmed.stderr, /POSTSEAL_CONFIRM_LOCK=yes/);
 });
 
 test("check refuses an unfinished config", () => {
