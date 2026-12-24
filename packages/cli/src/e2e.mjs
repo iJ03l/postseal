@@ -2,7 +2,7 @@
 // witness, or key. Mainnet spend is refused.
 
 import { createHash, randomBytes, webcrypto } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { assertNoSecrets, scanText } from "./secrets.mjs";
@@ -140,6 +140,10 @@ export async function runE2e(options) {
   const email = "recipient@gmail.com";
   const salt = randomBytes(32);
 
+  const proverKey = options.syntheticKeyPath || "/tmp/postseal-server-token/synthetic-rsa.pem";
+  if (!existsSync(proverKey)) throw new Error("synthetic prover key is missing");
+  copyFileSync(proverKey, join(outDir, "synthetic-rsa.pem"));
+
   const escrow = await makeAccount("postseal-escrow");
   const mock = await makeAccount("postseal-mock");
   const sender = await makeAccount("postseal-sender");
@@ -211,7 +215,7 @@ export async function runE2e(options) {
     body: JSON.stringify({ envelope }),
   });
   const proofBody = await proved.json();
-  if (!proved.ok) throw new Error("prove failed");
+  if (!proved.ok) throw new Error(`prove failed: ${proofBody.error || proved.status}`);
 
   const claimed = await call(
     sender.account,
