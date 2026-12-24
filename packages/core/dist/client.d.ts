@@ -59,6 +59,7 @@ export declare class Postseal {
     constructor(config: PostsealConfig);
     pay(input: PayInput): Promise<Payment>;
     status(claimId: string): Promise<Status>;
+    verifyClaimServer(): Promise<void>;
     claim(input: ClaimInput): Promise<SendResult>;
     refund(claimId: string): Promise<SendResult>;
     private requireSend;

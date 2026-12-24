@@ -62,6 +62,15 @@ export class Postseal {
         const nowNs = BigInt(Date.now()) * 1000000n;
         return { claimId, state: claimState(record, nowNs), record };
     }
+    async verifyClaimServer() {
+        if (!this.config.tee) {
+            throw new PostsealError("attestation_failed", "A TEE provider is required to claim.");
+        }
+        if (!this.config.expectedMeasurements?.length) {
+            throw new PostsealError("measurements_required", "Pinned measurements are required before a token is sent.");
+        }
+        await verifyBeforeToken(this.config.tee, this.config.expectedMeasurements, this.config.verifyQuote);
+    }
     async claim(input) {
         const send = this.requireSend();
         if (!this.config.proverUrl) {
@@ -74,11 +83,9 @@ export class Postseal {
             throw new PostsealError("claim_closed", `Claim is ${current.state}.`);
         }
         const nonce = await payoutNonce(input.claimId, input.payoutAccount);
-        if (!this.config.tee) {
+        await this.verifyClaimServer();
+        if (!this.config.tee || !this.config.expectedMeasurements) {
             throw new PostsealError("attestation_failed", "A TEE provider is required to claim.");
-        }
-        if (!this.config.expectedMeasurements?.length) {
-            throw new PostsealError("measurements_required", "Pinned measurements are required before a token is sent.");
         }
         const attested = await verifyBeforeToken(this.config.tee, this.config.expectedMeasurements, this.config.verifyQuote);
         const envelope = await encryptEnvelope(attested.public_key, {

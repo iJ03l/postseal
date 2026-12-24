@@ -213,6 +213,10 @@ async function main() {
     setStatus("Attestation mode is missing. The Google token will not be sent.");
     return;
   }
+  if (!config.googleClientId) {
+    setStatus("The integrator Google client ID is missing. The Google token will not be sent.");
+    return;
+  }
   const params = query();
   const claimId = params.get("claim_id");
   const salt = params.get("salt");

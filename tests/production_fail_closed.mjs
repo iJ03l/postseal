@@ -73,6 +73,9 @@ assert(jwks.code === 1, "production prover must refuse a non-Google JWKS URL");
 const config = JSON.parse(readFileSync(new URL("../web/claim-config.json", import.meta.url), "utf8"));
 assert(config.attestationMode === "tdx", "shipped claim config must use tdx");
 assert(config.payoutRoute === "confidential-intents", "shipped claim config must use confidential-intents");
+assert(config.googleClientId === "", "shipped claim config must not default a Google client ID");
+assert(config.apiOrigin === "", "shipped claim config must not default a prover host");
+assert(config.contractId === "", "shipped claim config must not default a contract id");
 const allowed = JSON.parse(readFileSync(new URL("../web/allowed-measurements.json", import.meta.url), "utf8"));
 assert(Array.isArray(allowed.tdx_measurements) && allowed.tdx_measurements.length === 0, "production measurements stay empty until a real boot");
 assert(!(allowed.measurements || []).includes("simulated-dstack-compose"), "shipped measurements must not include the simulator");
@@ -86,5 +89,13 @@ const client = createPostseal({
   send: async () => ({ result: 1 }),
 });
 assert(client.config.allowSimulator === false, "SDK must refuse simulator attestation by default");
+await client.verifyClaimServer().then(
+  () => {
+    throw new Error("SDK must refuse missing measurements before a token is sent");
+  },
+  (error) => {
+    assert(error.code === "measurements_required", error.message);
+  },
+);
 
 console.log("PASS production fail-closed checks");

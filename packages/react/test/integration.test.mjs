@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createPostseal, TEST_SHARED_AUDIENCE } from "../../core/dist/index.js";
-import { ClaimButton, PostsealProvider, usePostseal } from "../dist/index.js";
+import { Claim, ClaimButton, PostsealProvider, usePostseal } from "../dist/index.js";
 
 export const INTEGRATION = `import { PostsealProvider, usePostseal, ClaimButton } from "@postseal/react";
 export function PayApp({ send }) {
@@ -25,6 +25,7 @@ test("shortest integration is under 15 lines and is the README snippet", () => {
   assert.equal(typeof PostsealProvider, "function");
   assert.equal(typeof usePostseal, "function");
   assert.equal(typeof ClaimButton, "function");
+  assert.equal(typeof Claim, "function");
 });
 
 test("the integration pay call commits locally", async () => {

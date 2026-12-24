@@ -9,6 +9,7 @@ export type PostsealHook = {
     status: (claimId: string) => Promise<Status>;
     claim: (input: ClaimInput) => Promise<SendResult>;
     refund: (claimId: string) => Promise<SendResult>;
+    verifyClaimServer: () => Promise<void>;
     openClaim: (claimLink: string) => void;
 };
 export declare function usePostseal(): PostsealHook;
@@ -20,3 +21,13 @@ export declare function ClaimButton({ claimLink, label }: ClaimButtonProps): imp
     type: string;
     onClick: () => void;
 }, HTMLElement>;
+export type ClaimProps = {
+    claimLink: string;
+    googleClientId: string;
+    appName?: string;
+    getIdToken: (input: {
+        googleClientId: string;
+        nonceHint: string;
+    }) => Promise<string>;
+};
+export declare function Claim({ claimLink, googleClientId, appName, getIdToken }: ClaimProps): import("react").DetailedReactHTMLElement<import("react").HTMLAttributes<HTMLElement>, HTMLElement>;

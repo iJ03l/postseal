@@ -1,0 +1,22 @@
+{
+  "name": "@postseal/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Integrator-run sealed prover for postseal. Unaudited 0.1 draft.",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "bin": {
+    "postseal-server": "./src/start.mjs"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "start": "node src/start.mjs"
+  }
+}

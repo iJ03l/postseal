@@ -1,5 +1,5 @@
-import { createContext, createElement, useContext, useMemo } from "react";
-import { createPostseal, } from "@postseal/core";
+import { createContext, createElement, useContext, useMemo, useState, } from "react";
+import { createPostseal, parseClaimLink, } from "@postseal/core";
 const PostsealContext = createContext(null);
 export function PostsealProvider({ children, ...config }) {
     const client = useMemo(() => createPostseal(config), [
@@ -10,6 +10,10 @@ export function PostsealProvider({ children, ...config }) {
         config.network,
         config.appName,
         config.proverUrl,
+        config.pccsUrl,
+        config.tee,
+        config.expectedMeasurements,
+        config.verifyQuote,
         config.allowSimulator,
         config.send,
     ]);
@@ -25,6 +29,7 @@ export function usePostseal() {
         status: (claimId) => client.status(claimId),
         claim: (input) => client.claim(input),
         refund: (claimId) => client.refund(claimId),
+        verifyClaimServer: () => client.verifyClaimServer(),
         openClaim: (claimLink) => {
             if (typeof window === "undefined")
                 return;
@@ -38,4 +43,51 @@ export function ClaimButton({ claimLink, label = "Claim" }) {
         type: "button",
         onClick: () => openClaim(claimLink),
     }, label);
+}
+export function Claim({ claimLink, googleClientId, appName, getIdToken }) {
+    const { claim, verifyClaimServer } = usePostseal();
+    const parts = parseClaimLink(claimLink);
+    const [payoutAccount, setPayoutAccount] = useState("");
+    const [status, setStatus] = useState("Enter the payout account. The token is sent only after attestation succeeds.");
+    const shownApp = (appName || parts.appName || "postseal claim").slice(0, 80);
+    return createElement("div", null, createElement("p", null, `App: ${shownApp}`), createElement("p", null, `Claim ${parts.claimId} on ${parts.contract}`), createElement("label", { htmlFor: "postseal-payout" }, "Payout account"), createElement("input", {
+        id: "postseal-payout",
+        value: payoutAccount,
+        onChange: (event) => setPayoutAccount(event.target.value),
+    }), createElement("p", null, payoutAccount
+        ? `App ${shownApp} will pay ${payoutAccount}. Sign in only if both are correct.`
+        : "Check the app name and the payout account before you sign in."), createElement("button", {
+        type: "button",
+        onClick: async () => {
+            if (!googleClientId) {
+                setStatus("The integrator Google client ID is missing. The token will not be sent.");
+                return;
+            }
+            if (!payoutAccount) {
+                setStatus("Enter a payout account before signing in.");
+                return;
+            }
+            try {
+                setStatus("Checking attestation.");
+                await verifyClaimServer();
+                const idToken = await getIdToken({
+                    googleClientId,
+                    nonceHint: `${parts.claimId}:${payoutAccount}`,
+                });
+                setStatus("Claiming.");
+                const result = await claim({
+                    claimId: parts.claimId,
+                    payoutAccount,
+                    saltHex: parts.saltHex,
+                    commitmentHex: parts.commitmentHex,
+                    idToken,
+                });
+                setStatus(result.transactionHash ? `Paid. Transaction ${result.transactionHash}.` : "Paid.");
+            }
+            catch (error) {
+                const message = error instanceof Error ? error.message : "Claim failed.";
+                setStatus(message);
+            }
+        },
+    }, "Claim"), createElement("p", null, status));
 }
