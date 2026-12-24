@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "postseal-sealed-intents",
+  "main": "./build/worker.mjs",
+  "compatibility_date": "2026-12-24",
+  "build": {
+    "command": "npm run build:all"
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "BSC_TESTNET_RPC_URL": "https://bsc-testnet-rpc.publicnode.com",
+    "ONE_CLICK_BASE_URL": "https://1click.chaindefuser.com",
+    "CONTRACT_SEALED_INTENTS": "",
+    "CONTRACT_CUSDT": "",
+    "CONTRACT_CBNB": "",
+    "CONTRACT_VERIFIER": ""
+  }
+}

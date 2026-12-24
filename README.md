@@ -13,7 +13,40 @@ postseal is an SDK plus a sealed-server image for paying a Gmail or Google Works
 
 ---
 
-## Try It Locally
+## BNB Privacy Hackathon — Postseal Sealed Intents (BNB Chain + Zama fhEVM + NEAR Confidential Intents)
+
+> **Solves the "Glass Door" privacy threat on DeFi & cross-chain intents:** even when cross-chain settlement runs on a private shard (`intents.far`), public entry/exit chains and RFQ solver networks leak order sizes, slippage floors, losing quotes, and recipient identities.
+
+### Breakthrough Architecture
+- **Encrypted Intent Escrow & ERC-7984 (`bnb/contracts/PostsealSealedIntents.sol`, `bnb/contracts/ConfidentialToken.sol`):** Users lock confidential ERC-7984 tokens (`cUSDT` / `cBNB`) on **BNB Smart Chain Testnet (Chain ID 97)** using Zama fhEVM (`euint64 amountIn`, hidden reserve `euint64 minAmountOut`) bound to a `postseal-email-v1` salted commitment.
+- **Blind Solver Auction & Single-Tx Branchless Homomorphic Settlement:** Solvers submit FHE-encrypted quotes without seeing order size, reserve price, or competing bids. `settleIntent` homomorphically compares quotes (`FHE.gt`), verifies the hidden reserve (`FHE.ge`), and executes indistinguishable encrypted ERC-7984 transfers across all participating solvers in **one atomic transaction** (winner settles real amount, losers settle encrypted `0`; unmet reserve refunds sender automatically).
+- **Native BN254 Groth16 & Commitment Verifier (`bnb/contracts/Groth16ClaimVerifier.sol`):** Verifies `postseal-email-v1` commitments and Groth16 proofs via BSC native `bn256` precompiles (`0x06–0x08`).
+- **Free Cloudflare Full-Stack App (`apps/sealed-intents/`):**
+  - **Go Cloudflare Worker Backend (`apps/sealed-intents/backend/main.go`):** Compiled to WebAssembly (`syumai/workers`) serving `/api/health`, `/api/commitment`, `/api/spy/inspect` (live BSC Testnet RPC Chain-Spy inspector), and `/api/near/quote-preview` (NEAR Confidential Intents 1Click rail).
+  - **TypeScript Frontend (`apps/sealed-intents/src/`):** Simple Vite + TypeScript split-screen app (**End-to-End Flow vs. Live MEV / Chain-Spy Observer**) with BSC Testnet wallet support and a live Public vs. Sealed comparison toggle.
+
+### Run & Deploy (Requires Node.js v22+ and Go 1.24+)
+
+```bash
+# 1. Run Zama fhEVM encrypted smart contract tests (4/4 passing)
+npm install --prefix bnb --legacy-peer-deps
+npm test --prefix bnb
+
+# 2. Deploy contracts to BNB Smart Chain Testnet (Chain ID 97)
+cp bnb/.env.example bnb/.env   # set BSC_TESTNET_PRIVATE_KEY
+npm run deploy:bsc --prefix bnb
+
+# 3. Build & deploy TypeScript frontend + Go backend on Free Cloudflare Workers
+npm install --prefix apps/sealed-intents
+npm run build:all --prefix apps/sealed-intents
+npm run deploy --prefix apps/sealed-intents
+```
+
+See [`bnb/README.md`](bnb/README.md) for official Zama BSC Testnet Protocol Registry addresses and detailed architecture notes.
+
+---
+
+## Try It Locally (NEAR Core SDK)
 
 These steps were run from a clean checkout of this repository. They do not need a TDX machine. A real claim does.
 

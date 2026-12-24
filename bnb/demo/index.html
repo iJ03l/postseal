@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Postseal Sealed Intents — BNB Privacy Hackathon</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark">PS</div>
+      <div>
+        <h1>Postseal Sealed Intents</h1>
+        <p>Solving the "Glass Door" Privacy Threat on DeFi &amp; Cross-Chain Intents</p>
+      </div>
+    </div>
+    <div class="badges">
+      <span class="badge bnb">BNB Testnet (97)</span>
+      <span class="badge zama">Zama fhEVM · ERC-7984</span>
+      <span class="badge near">NEAR Confidential Intents</span>
+      <button id="btnReset" class="btn secondary">Reset Demo</button>
+    </div>
+  </header>
+
+  <section class="controls-bar">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <span style="font-size:12px;color:var(--muted);font-weight:600;">COMPARE MODE:</span>
+      <div class="toggle-group">
+        <button id="modeSealed" class="toggle-btn active">Postseal Sealed Intent (FHE + ZK)</button>
+        <button id="modePublic" class="toggle-btn">Standard Public Intent (Vulnerable)</button>
+      </div>
+    </div>
+    <div id="deploymentBanner" style="font-family:var(--mono);font-size:11px;color:var(--muted);">
+      Loading BSC Testnet deployment manifest...
+    </div>
+  </section>
+
+  <main class="layout">
+    <!-- LEFT PANE: USER / SOLVER / RECIPIENT FLOW -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Protocol Flow — Sender · Blind Solvers · Recipient</h2>
+        <span id="flowBadge" class="status-pill">Ready</span>
+      </div>
+      <div class="panel-body">
+
+        <!-- STEP 1 -->
+        <div class="step-card" id="step1Card">
+          <div class="step-title">
+            <h3><span class="step-num">1</span> Sender Creates Sealed Intent</h3>
+            <span id="step1Status" class="status-pill">Pending</span>
+          </div>
+          <div class="grid-2">
+            <label>
+              Input Amount (cUSDT)
+              <input id="amountIn" type="number" value="500" min="1" />
+            </label>
+            <label>
+              Hidden Min Output (cBNB Reserve)
+              <input id="minAmountOut" type="number" value="480" min="1" />
+            </label>
+            <label>
+              Recipient Email (Committed Locally)
+              <input id="recipientEmail" type="email" value="alice@gmail.com" />
+            </label>
+            <label>
+              Cross-Chain Settlement Rail
+              <select id="nearRoute">
+                <option value="near-intents:CONFIDENTIAL_INTENTS">NEAR Confidential Intents (1Click)</option>
+                <option value="bsc-only:ERC7984">BSC Testnet Local ERC-7984 Only</option>
+              </select>
+            </label>
+          </div>
+          <button id="btnCreateIntent" class="btn">Encrypt (euint64) &amp; Submit Sealed Intent</button>
+          <div id="step1Meta" class="meta-box" style="display:none;"></div>
+        </div>
+
+        <!-- STEP 2 -->
+        <div class="step-card" id="step2Card">
+          <div class="step-title">
+            <h3><span class="step-num">2</span> Blind Solver Auction (Zero RFQ Leakage)</h3>
+            <span id="step2Status" class="status-pill">Waiting for Step 1</span>
+          </div>
+          <div class="grid-2">
+            <label>
+              Solver A Encrypted Quote (cBNB)
+              <input id="quoteA" type="number" value="490" min="1" />
+            </label>
+            <label>
+              Solver B Encrypted Quote (cBNB)
+              <input id="quoteB" type="number" value="515" min="1" />
+            </label>
+          </div>
+          <button id="btnSubmitQuotes" class="btn bnb" disabled>Submit Both FHE-Encrypted Solver Quotes</button>
+          <div id="step2Meta" class="meta-box" style="display:none;"></div>
+        </div>
+
+        <!-- STEP 3 -->
+        <div class="step-card" id="step3Card">
+          <div class="step-title">
+            <h3><span class="step-num">3</span> Branchless Homomorphic Settlement</h3>
+            <span id="step3Status" class="status-pill">Waiting for Step 2</span>
+          </div>
+          <p style="margin:0;font-size:12px;color:var(--muted);line-height:1.5;">
+            Single atomic tx on BSC Testnet evaluates <code>FHE.gt</code>, <code>FHE.ge</code>, and <code>FHE.select</code> across all solvers.
+            Winner transfers real encrypted amount; losing solver transfers encrypted <code>0</code>. If reserve is unmet, sender is refunded homomorphically.
+          </p>
+          <button id="btnSettle" class="btn" disabled>Execute Branchless FHE Settlement</button>
+          <div id="step3Meta" class="meta-box" style="display:none;"></div>
+        </div>
+
+        <!-- STEP 4 -->
+        <div class="step-card" id="step4Card">
+          <div class="step-title">
+            <h3><span class="step-num">4</span> Postseal ZK Claim &amp; NEAR Confidential Bridge</h3>
+            <span id="step4Status" class="status-pill">Waiting for Step 3</span>
+          </div>
+          <div class="grid-2">
+            <label>
+              Claimant Email Verification
+              <input id="claimEmail" type="email" value="alice@gmail.com" />
+            </label>
+            <label>
+              Fresh Payout Wallet (BSC)
+              <input id="payoutAddr" type="text" value="0x70997970C51812dc3A010C7d01b50e0d17dc79C8" />
+            </label>
+          </div>
+          <button id="btnClaim" class="btn near" disabled>Verify Postseal Commitment &amp; Decrypt Private Balance</button>
+          <div id="step4Meta" class="meta-box" style="display:none;"></div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- RIGHT PANE: LIVE MEV / CHAIN-SPY ATTACKER VIEW -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Live MEV / Chain-Spy Observer View</h2>
+        <span id="leakBadge" class="status-pill ok">0% Leaked</span>
+      </div>
+      <div class="panel-body">
+        <div class="scorecard" id="scorecard">
+          <div class="metric safe" id="mAmount">
+            <div class="label">Order Size (amountIn)</div>
+            <div class="val">HIDDEN (euint64)</div>
+          </div>
+          <div class="metric safe" id="mReserve">
+            <div class="label">Slippage / Reserve</div>
+            <div class="val">HIDDEN (euint64)</div>
+          </div>
+          <div class="metric safe" id="mQuotes">
+            <div class="label">Solver Quotes &amp; Winner</div>
+            <div class="val">HIDDEN (Branchless)</div>
+          </div>
+          <div class="metric safe" id="mEmail">
+            <div class="label">Recipient Identity</div>
+            <div class="val">HIDDEN (Salted SHA-256)</div>
+          </div>
+        </div>
+
+        <div class="terminal" id="spyTerminal">
+          <div class="log-entry">
+            <span class="log-tag">[CHAIN-SPY]</span> Watching BSC Testnet RPC (chainId 97) &amp; Solver RFQ Mempool...<br/>
+            <span class="log-dim">Toggle "Standard Public Intent" above to compare what MEV bots steal today vs. Postseal Sealed Intents.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

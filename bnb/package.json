@@ -1,0 +1,31 @@
+{
+  "name": "@postseal/bnb-sealed-intents",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Postseal Sealed Intents on BNB Smart Chain Testnet (Zama fhEVM + ERC-7984 + Blind Solver Auction + ZK Claim + NEAR Confidential Intents)",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "deploy:bsc": "hardhat run scripts/deploy-bsc.cjs --network bscTestnet",
+    "deploy:local": "hardhat run scripts/deploy-bsc.cjs --network hardhat",
+    "demo:bsc": "hardhat run scripts/run-bsc-demo.cjs --network bscTestnet",
+    "serve:demo": "node scripts/serve-demo.cjs"
+  },
+  "dependencies": {
+    "@fhevm/solidity": "^0.11.1",
+    "@openzeppelin/confidential-contracts": "^0.5.3",
+    "@openzeppelin/contracts": "^5.4.0",
+    "dotenv": "^16.4.7",
+    "encrypted-types": "^0.0.4"
+  },
+  "devDependencies": {
+    "@fhevm/hardhat-plugin": "0.4.2",
+    "@fhevm/mock-utils": "0.4.2",
+    "@nomicfoundation/hardhat-chai-matchers": "^2.0.8",
+    "@nomicfoundation/hardhat-ethers": "^3.1.3",
+    "@zama-fhe/relayer-sdk": "^0.4.1",
+    "chai": "^4.5.0",
+    "ethers": "^6.16.0",
+    "hardhat": "^2.24.0"
+  }
+}
