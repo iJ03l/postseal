@@ -12,9 +12,11 @@
 //! kinds. A synthetic key cannot be added to a Google deployment.
 //!
 //! A production claim does not pay a human operator. The contract wraps the
-//! deposit, deposits wNEAR to the intents ledger under its own account, and
-//! shields with `mt_transfer`. The claim stays unpaid until that shield
-//! callback succeeds.
+//! deposit and credits the bound payout account on the public intents ledger.
+//! The claim stays unpaid until that credit succeeds. A transfer to the
+//! Confidential Intents treasury is not treated as paid, because the bridge
+//! can ignore a memo after the transfer succeeds. The recipient may shield
+//! that public balance later with their own signature.
 
 mod groth16;
 
@@ -40,8 +42,9 @@ const CLAIM_PUBLIC_INPUTS: usize = 25;
 const MAX_AUDIENCE_LEN: usize = 80;
 const MIN_EXP_MAX_AGE_SECS: u64 = 900;
 const DEFAULT_KEY_DELAY_NS: u64 = 86_400_000_000_000;
+const DEFAULT_KEY_GRACE_NS: u64 = 604_800_000_000_000;
+const RECIPIENT_RECOVERY_NS: u64 = 604_800_000_000_000;
 const WRAP_STORAGE_MIN: u128 = 1_250_000_000_000_000_000_000;
-const TREASURY: &str = "51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a75e313e41665de7cbe";
 const STATUS_OPEN: &str = "open";
 const STATUS_PAYING: &str = "paying";
 const STATUS_PAID: &str = "paid";
@@ -80,6 +83,14 @@ pub struct Claim {
     pub payout_step: String,
     pub payout_attempt: u64,
     pub allowed_moduli: Vec<String>,
+    pub payout_failed_at_ns: U64,
+}
+
+#[near(serializers = [json, borsh])]
+#[derive(Clone)]
+pub struct RetiredModulus {
+    pub modulus_hex: String,
+    pub valid_until_ns: U64,
 }
 
 #[near(contract_state)]
@@ -103,6 +114,9 @@ pub struct Postseal {
     pending_moduli: Vec<String>,
     pending_activate_ns: u64,
     wrap_registered: bool,
+    retired_moduli: Vec<RetiredModulus>,
+    key_grace_ns: u64,
+    recipient_recovery_ns: u64,
 }
 
 #[near]
@@ -121,6 +135,8 @@ impl Postseal {
         wrap_id: Option<AccountId>,
         intents_id: Option<AccountId>,
         key_delay_ns: Option<U64>,
+        key_grace_ns: Option<U64>,
+        recipient_recovery_ns: Option<U64>,
     ) -> Self {
         assert!(
             registry_kind == REGISTRY_GOOGLE || registry_kind == REGISTRY_SYNTHETIC,
@@ -206,6 +222,16 @@ impl Postseal {
                 DEFAULT_KEY_DELAY_NS
             }
         });
+        let key_grace_ns = key_grace_ns.map(|value| value.0).unwrap_or(DEFAULT_KEY_GRACE_NS);
+        let recipient_recovery_ns = recipient_recovery_ns
+            .map(|value| value.0)
+            .unwrap_or(RECIPIENT_RECOVERY_NS);
+        if !cfg!(feature = "test-fakes") {
+            assert!(
+                recipient_recovery_ns >= RECIPIENT_RECOVERY_NS,
+                "production recipient recovery window is at least 7 days"
+            );
+        }
         Self {
             owner,
             next_claim_id: 1,
@@ -225,11 +251,21 @@ impl Postseal {
             pending_moduli: Vec::new(),
             pending_activate_ns: 0,
             wrap_registered: false,
+            retired_moduli: Vec::new(),
+            key_grace_ns,
+            recipient_recovery_ns,
         }
     }
 
     /// Propose replacement Google moduli. They stay inactive until the delay ends.
+    /// Production rejects this call. A Google key update must come from an
+    /// attested enclave quote. The test-fakes build keeps the admin path so
+    /// local tests can exercise the delay.
     pub fn set_google_moduli(&mut self, moduli_hex: Vec<String>) {
+        assert!(
+            cfg!(feature = "test-fakes"),
+            "production google key updates require an attested quote"
+        );
         assert_eq!(
             env::predecessor_account_id(),
             self.key_admin,
@@ -262,6 +298,7 @@ impl Postseal {
             env::block_timestamp() >= self.pending_activate_ns,
             "google key delay has not ended"
         );
+        self.retire_current_moduli();
         self.moduli_hex = self.pending_moduli.clone();
         self.pending_moduli.clear();
         self.pending_activate_ns = 0;
@@ -272,7 +309,8 @@ impl Postseal {
     }
 
     /// Replace the synthetic test moduli. Rejected on a Google deployment.
-    /// Existing payments keep the snapshot stored at create_claim.
+    /// The previous list stays claimable until the grace window ends, so a
+    /// payment created before the rotation can still be claimed.
     pub fn set_synthetic_moduli(&mut self, moduli_hex: Vec<String>) {
         assert_eq!(
             env::predecessor_account_id(),
@@ -284,6 +322,7 @@ impl Postseal {
             "synthetic moduli can be set only on a synthetic-test registry"
         );
         assert_moduli(&moduli_hex);
+        self.retire_current_moduli();
         self.moduli_hex = moduli_hex;
     }
 
@@ -329,6 +368,18 @@ impl Postseal {
 
     pub fn key_delay_ns(&self) -> U64 {
         U64(self.key_delay_ns)
+    }
+
+    pub fn key_grace_ns(&self) -> U64 {
+        U64(self.key_grace_ns)
+    }
+
+    pub fn retired_moduli(&self) -> Vec<RetiredModulus> {
+        self.retired_moduli.clone()
+    }
+
+    pub fn recipient_recovery_ns(&self) -> U64 {
+        U64(self.recipient_recovery_ns)
     }
 
     pub fn registry_kind(&self) -> String {
@@ -403,6 +454,7 @@ impl Postseal {
                 payout_step: String::new(),
                 payout_attempt: 0,
                 allowed_moduli: self.moduli_hex.clone(),
+                payout_failed_at_ns: U64(0),
             },
         );
         emit_event(
@@ -447,8 +499,8 @@ impl Postseal {
 
         let modulus_hex = modulus_hex_from_limbs(&public_inputs[1..1 + RSA_LIMBS]);
         assert!(
-            record.allowed_moduli.iter().any(|item| item == &modulus_hex),
-            "RSA modulus is not in this payment key snapshot"
+            self.modulus_is_claimable(&modulus_hex),
+            "RSA modulus is not a current or recently retired key"
         );
 
         let expected = expected_claim_inputs(
@@ -524,6 +576,7 @@ impl Postseal {
     }
 
     /// Return a failed payout to the sender.
+    /// The recipient keeps priority until the recovery window ends.
     pub fn refund_failed_payout(&mut self, claim_id: U64) {
         let claim_id = claim_id.0;
         let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
@@ -535,6 +588,14 @@ impl Postseal {
         assert_eq!(
             record.payout_status, STATUS_FAILED,
             "only a failed payout can be refunded this way"
+        );
+        assert!(
+            env::block_timestamp()
+                >= record
+                    .payout_failed_at_ns
+                    .0
+                    .saturating_add(self.recipient_recovery_ns),
+            "recipient recovery window is still open"
         );
         record.payout_status = STATUS_REFUNDING.to_string();
         record.payout_attempt = record.payout_attempt.saturating_add(1);
@@ -609,13 +670,36 @@ impl Postseal {
     }
 
     #[private]
+    pub fn on_recovered_credit(&mut self, claim_id: u64, attempt: u64) {
+        let Some(mut record) = self.active_attempt(claim_id, attempt, STATUS_RECOVERING) else {
+            return;
+        };
+        if promise_ok() && deposit_fully_used() {
+            record.claimed = true;
+            record.payout_status = STATUS_RECOVERED.to_string();
+            emit_event(
+                "claim_recovered",
+                serde_json::json!({
+                    "claim_id": claim_id.to_string(),
+                    "payout_account": record.payout_account,
+                    "amount": record.amount.0.to_string(),
+                }),
+            );
+        } else {
+            self.restore_failed(claim_id, &mut record);
+        }
+        self.claims.insert(claim_id, record);
+    }
+
+    #[private]
     pub fn on_deposited(&mut self, claim_id: u64, attempt: u64) {
         let Some(mut record) = self.active_attempt(claim_id, attempt, STATUS_PAYING) else {
             return;
         };
         if promise_ok() && deposit_fully_used() {
-            record.payout_step = STEP_SHIELD.to_string();
-            self.start_shield(claim_id, &record);
+            // The deposit credited the bound payout account. That credit is
+            // visible on the public intents ledger, so the claim can be paid.
+            self.mark_paid(claim_id, &mut record);
         } else {
             record.payout_step = STEP_DEPOSIT.to_string();
             self.fail_payout(claim_id, &mut record, "deposit");
@@ -776,9 +860,7 @@ impl Postseal {
                     }),
                 ));
         } else if self.payout_route == PAYOUT_CONFIDENTIAL {
-            if record.payout_step == STEP_SHIELD {
-                self.start_shield(claim_id, record);
-            } else if record.payout_step == STEP_DEPOSIT {
+            if record.payout_step == STEP_DEPOSIT {
                 self.start_deposit(claim_id, record);
             } else {
                 record.payout_step = STEP_WRAP.to_string();
@@ -817,13 +899,17 @@ impl Postseal {
     }
 
     fn start_deposit(&self, claim_id: u64, record: &Claim) {
+        let payout_account = record
+            .payout_account
+            .clone()
+            .expect("payout account missing");
         let _ = Promise::new(self.wrap_id.clone())
             .function_call_weight(
                 "ft_transfer_call".to_string(),
                 serde_json::json!({
                     "receiver_id": self.intents_id,
                     "amount": record.amount.0.to_string(),
-                    "msg": "",
+                    "msg": payout_account,
                 })
                 .to_string()
                 .into_bytes(),
@@ -840,29 +926,27 @@ impl Postseal {
             ));
     }
 
-    fn start_shield(&self, claim_id: u64, record: &Claim) {
+    fn start_recovery_deposit(&self, claim_id: u64, record: &Claim) {
         let payout_account = record
             .payout_account
             .clone()
             .expect("payout account missing");
-        let token_id = format!("nep141:{}", self.wrap_id);
-        let _ = Promise::new(self.intents_id.clone())
+        let _ = Promise::new(self.wrap_id.clone())
             .function_call_weight(
-                "mt_transfer".to_string(),
+                "ft_transfer_call".to_string(),
                 serde_json::json!({
-                    "receiver_id": TREASURY,
-                    "token_id": token_id,
+                    "receiver_id": self.intents_id,
                     "amount": record.amount.0.to_string(),
-                    "memo": payout_account,
+                    "msg": payout_account,
                 })
                 .to_string()
                 .into_bytes(),
                 YOCTO,
-                SHIELD_GAS,
+                DEPOSIT_GAS,
                 GasWeight(1),
             )
             .then(self_callback(
-                "on_shielded",
+                "on_recovered_credit",
                 serde_json::json!({
                     "claim_id": claim_id,
                     "attempt": record.payout_attempt,
@@ -875,10 +959,7 @@ impl Postseal {
             self.finish_native_release(claim_id, record, recipient, refund);
             return;
         }
-        if record.payout_step == STEP_SHIELD && !refund {
-            // Public recovery credits the bound payout account on the intents ledger.
-            self.finish_native_release(claim_id, record, recipient, refund);
-        } else if record.payout_step == STEP_SHIELD || record.payout_step == STEP_WITHDRAW {
+        if record.payout_step == STEP_WITHDRAW {
             record.payout_step = STEP_WITHDRAW.to_string();
             let token = self.wrap_id.clone();
             let _ = Promise::new(self.intents_id.clone())
@@ -903,6 +984,12 @@ impl Postseal {
                         "refund": refund,
                     }),
                 ));
+        } else if !refund && record.payout_step == STEP_DEPOSIT {
+            // Wrap succeeded and the intents deposit failed. Credit the bound
+            // payout account on the public intents ledger. That does not need
+            // the payout account to exist as a NEAR account.
+            let _ = recipient;
+            self.start_recovery_deposit(claim_id, record);
         } else if record.payout_step == STEP_DEPOSIT || record.payout_step == STEP_UNWRAP {
             record.payout_step = STEP_UNWRAP.to_string();
             self.start_unwrap(claim_id, record, refund);
@@ -988,6 +1075,7 @@ impl Postseal {
 
     fn fail_payout(&self, claim_id: u64, record: &mut Claim, step: &str) {
         record.payout_status = STATUS_FAILED.to_string();
+        record.payout_failed_at_ns = U64(env::block_timestamp());
         emit_event(
             "payout_failed",
             serde_json::json!({
@@ -1000,6 +1088,9 @@ impl Postseal {
 
     fn restore_failed(&self, claim_id: u64, record: &mut Claim) {
         record.payout_status = STATUS_FAILED.to_string();
+        if record.payout_failed_at_ns.0 == 0 {
+            record.payout_failed_at_ns = U64(env::block_timestamp());
+        }
         emit_event(
             "payout_failed",
             serde_json::json!({
@@ -1008,6 +1099,29 @@ impl Postseal {
                 "amount": record.amount.0.to_string(),
             }),
         );
+    }
+
+    fn retire_current_moduli(&mut self) {
+        let valid_until = env::block_timestamp().saturating_add(self.key_grace_ns);
+        for modulus in &self.moduli_hex {
+            self.retired_moduli.push(RetiredModulus {
+                modulus_hex: modulus.clone(),
+                valid_until_ns: U64(valid_until),
+            });
+        }
+        let now = env::block_timestamp();
+        self.retired_moduli
+            .retain(|item| item.valid_until_ns.0 > now);
+    }
+
+    fn modulus_is_claimable(&self, modulus_hex: &str) -> bool {
+        if self.moduli_hex.iter().any(|item| item == modulus_hex) {
+            return true;
+        }
+        let now = env::block_timestamp();
+        self.retired_moduli.iter().any(|item| {
+            item.modulus_hex == modulus_hex && item.valid_until_ns.0 > now
+        })
     }
 
     fn mark_paid(&self, claim_id: u64, record: &mut Claim) {

@@ -153,5 +153,14 @@ async fn production_wasm_rejects_synthetic_registry_and_mock_intents() -> anyhow
         .await?
         .json()?;
     assert_eq!(locked, true);
+    let admin_update = root
+        .call(escrow.id(), "set_google_moduli")
+        .args_json(json!({ "moduli_hex": ["22".repeat(256)] }))
+        .transact()
+        .await?;
+    assert!(
+        admin_update.is_failure(),
+        "production wasm must reject a key_admin Google key update"
+    );
     Ok(())
 }

@@ -19,11 +19,15 @@ This note compares the realistic payout and admin options against the current NE
 | Option | Who holds the money after claim starts | Needs an off-chain signer | Mainnet only | Verdict |
 | --- | --- | --- | --- | --- |
 | Transfer NEAR to a human payout operator | The operator | Yes, later | For the real shield | Rejected. The operator can keep the money. |
-| Contract wraps and deposits, `msg` credits the claimant on `intents.near` | The claimant, as a public Intents balance | No | Yes | Safe custody. Not a confidential payout. |
-| Contract wraps, deposits to itself, then `mt_transfer` to the treasury with a memo naming the claimant | The contract until the shield receipt succeeds | No | Yes | Chosen production path. The contract code moves the funds. No human operator holds them. |
-| Contract deposits to a sealed-machine account, then that machine signs a 1Click shield | The sealed machine until 1Click reports `SUCCESS` | Yes, key kept in the TEE | Yes | Implemented as the 1Click client. Used only if the contract shield cannot finish. The key is bound to attestation. A human operator does not hold it. |
+| Contract wraps, deposits to itself, then `mt_transfer` to the treasury with a memo naming the claimant | The treasury if the bridge ignores the memo | No | Yes | Rejected. `mt_transfer` can succeed while the bridge ignores the memo, and the claim would look paid. |
+| Contract wraps and deposits, `msg` credits the claimant on `intents.near` | The claimant, as a public Intents balance | No | Yes | Chosen production path. The credit is visible on chain. The claimant may shield later with their own signature. |
+| Contract deposits to a sealed-machine account, then that machine signs a 1Click shield | The sealed machine until 1Click reports `SUCCESS` | Yes, key kept in the TEE | Yes | Implemented as the 1Click client. Not the production claim path. A human operator does not hold the key. |
 
-The chosen production path is the contract wrap, deposit, and `mt_transfer` shield. The claim stays `paying` until the shield callback succeeds. A failed wrap, deposit, or shield leaves the claim `payout_failed`. The recipient can retry or recover the public balance. The sender can refund a failed payout. The integrator never receives the deposit.
+The chosen production path is the contract wrap and a deposit whose `msg` credits the claimant on `intents.near`. The claim stays `paying` until that credit succeeds. A failed wrap or deposit leaves the claim `payout_failed`. The recipient can retry or recover. The sender cannot refund a failed payout until the 7 day recipient recovery window ends. The integrator never receives the deposit.
+
+The live bridge memo format is `base64(version 0x01 || ephemeral public key 32 bytes || nonce 24 bytes || NaCl box ciphertext)` encrypted to bridge key `9d0efd1352c4a4075d8dde5ab6c217faa7f92cdc93dec84eb719644a133a0473`. A contract can pass a client-prepared memo, but it cannot confirm on chain that the bridge minted the confidential balance. That is why a treasury transfer is not treated as paid.
+
+Privacy cost of the chosen path: the public intents credit names the payout account and the amount. A later shield by the claimant can hide later confidential transfers from the public chain. FAR operators can still read confidential state.
 
 The 1Click client is real request code. It is not run against mainnet in this change, because that needs `ONE_CLICK_API_KEY` and a mainnet balance. Tests use a local mock of that HTTP API and label it as a mock.
 
@@ -44,4 +48,5 @@ This repository implements all four controls that shrink the admin gap: delayed 
 - `key_admin` can still add a key that becomes usable after the delay, for payments created after that key is in the payment snapshot.
 - An unlocked contract account can still be redeployed by whoever holds a full access key.
 - The private bridge and FAR operators can see confidential state. The public shield memo names the recipient.
-- The current contract marks a claim paid when `mt_transfer` to the treasury succeeds. The live bridge requires an encrypted memo and can ignore a transfer that already succeeded. In that case the money can leave the contract while the claim looks paid. That live check is not run yet.
+- The live credit to the claimant on `intents.near` is not run yet. Testnet has no `intents.near`.
+- Production Google key updates are rejected until an attested enclave path lands.

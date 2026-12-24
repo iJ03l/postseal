@@ -293,7 +293,7 @@ Paying an email before the recipient has signed up is not new. Privy and similar
 ## What's Next
 
 - Run a real Google login, real TDX attestation, and a live Confidential Intents payout.
-- Confirm that the live bridge accepts the contract shield memo. If it does not, the claim stays recoverable.
+- Stop treating a treasury transfer as paid. Credit the claimant on the public intents ledger, then let the claimant shield.
 - Replace the single-machine setup keys with a multi-party ceremony.
 - Get an independent review before anyone uses this with other people's money.
 
@@ -303,8 +303,8 @@ Paying an email before the recipient has signed up is not new. Privy and similar
 
 The contract payout and key controls are in the tree. The live shield is not run yet.
 
-- **A live Confidential Intents payout has not been run.** The contract wraps, deposits, and calls `mt_transfer` to the treasury. The current code marks the claim paid when that transfer succeeds. The live bridge requires an encrypted memo and can ignore a transfer that already succeeded, so the money can leave while the claim looks paid. Local tests used mock wrap and mock intents, labelled SIMULATED.
-- **`key_admin` can still add a key that works after the delay.** That key can pay only payments created after it is active. A payment snapshots the keys that were active when it was created.
+- **A live Confidential Intents payout has not been run.** The contract now credits the claimant on the public intents ledger and marks the claim paid only after that credit succeeds. A treasury shield is not treated as paid. Local tests used mock wrap and mock intents, labelled SIMULATED. Testnet has no `intents.near`, so the live credit is not run yet.
+- **Production Google key updates are not finished.** Production rejects `key_admin` updates. An attested enclave update path is not in the contract yet, so a production deployment cannot rotate Google keys until that path lands. Local tests use the `test-fakes` admin path. A payment created before a rotation stays claimable during a 7 day grace window.
 - **An unlocked contract account can still be redeployed.** Whoever holds a full access key can replace the code. The CLI check reports whether any full access key remains.
 - Not run with a real Google login, real TDX hardware, or a live Confidential Intents payout.
 - The Groth16 keys in this repository come from a single-machine setup, not a multi-party ceremony.

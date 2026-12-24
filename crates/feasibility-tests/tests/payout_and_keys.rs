@@ -141,6 +141,7 @@ async fn confidential_setup(prefix: &str) -> anyhow::Result<Setup> {
             "payout_operator": null,
             "wrap_id": wrap.id(),
             "intents_id": intents.id(),
+            "recipient_recovery_ns": "2000000000",
         }))
         .transact()
         .await?
@@ -270,13 +271,13 @@ async fn mock_operator_or_server_cannot_keep_the_payout() -> anyhow::Result<()> 
         .json()?;
     assert_eq!(operator_view, None);
 
-    let shielded: NearToken = setup
+    let credited: NearToken = setup
         .intents
-        .view(setup.intents.id(), "simulated_confidential_balance_of")
+        .view(setup.intents.id(), "public_balance_of")
         .args_json(json!({ "account_id": PAYOUT }))
         .await?
         .json()?;
-    assert_eq!(shielded, NearToken::from_near(2));
+    assert_eq!(credited, NearToken::from_near(2));
 
     let escrow_public: NearToken = setup
         .intents
@@ -285,6 +286,17 @@ async fn mock_operator_or_server_cannot_keep_the_payout() -> anyhow::Result<()> 
         .await?
         .json()?;
     assert_eq!(escrow_public, NearToken::from_near(0));
+    let shielded: NearToken = setup
+        .intents
+        .view(setup.intents.id(), "simulated_confidential_balance_of")
+        .args_json(json!({ "account_id": PAYOUT }))
+        .await?
+        .json()?;
+    assert_eq!(
+        shielded,
+        NearToken::from_near(0),
+        "the contract must not treat a treasury shield as the payout"
+    );
     Ok(())
 }
 
@@ -366,62 +378,39 @@ async fn mock_failed_deposit_is_recoverable_and_not_paid() -> anyhow::Result<()>
 }
 
 #[tokio::test]
-async fn mock_failed_shield_can_be_refunded_to_the_sender() -> anyhow::Result<()> {
-    // SIMULATED shield failure. Not Confidential Intents.
+async fn mock_failed_deposit_sender_cannot_refund_ahead_of_the_recipient() -> anyhow::Result<()> {
+    // SIMULATED deposit failure. Wrap succeeded, so the value is mock wNEAR.
     let setup = confidential_setup("shd").await?;
     setup
         .intents
-        .call(setup.intents.id(), "set_fail_next_shield")
+        .call(setup.intents.id(), "set_fail_next_deposit")
         .args_json(json!({ "fail": true }))
         .transact()
         .await?
         .into_result()?;
     let claim_id = create_one(&setup, 1).await?;
-    let sender_before = setup.sender.view_account().await?.balance;
     claim_one(&setup, claim_id).await?.into_result()?;
     let failed = claim_record(&setup, claim_id).await?;
     assert_eq!(failed["claimed"], false);
     assert_eq!(failed["payout_status"], "payout_failed");
-    assert_eq!(failed["payout_step"], "shield");
+    assert_eq!(failed["payout_step"], "deposit");
 
-    let refund = setup
+    let early = setup
         .sender
         .call(setup.escrow.id(), "refund_failed_payout")
         .args_json(json!({ "claim_id": claim_id.to_string() }))
         .max_gas()
         .transact()
         .await?;
-    refund.into_result()?;
-    let refunded = claim_record(&setup, claim_id).await?;
-    assert_eq!(refunded["refunded"], true);
-    assert_eq!(refunded["payout_status"], "refunded");
-    let sender_after = setup.sender.view_account().await?.balance;
     assert!(
-        sender_after > sender_before,
-        "sender must receive the failed payout back"
+        early.is_failure(),
+        "sender must not refund a failed payout while the recipient window is open"
     );
-    Ok(())
-}
 
-#[tokio::test]
-async fn mock_failed_shield_can_be_recovered_by_the_recipient() -> anyhow::Result<()> {
-    // SIMULATED shield failure, then a public intents credit to the bound payout account.
-    let setup = confidential_setup("rcv").await?;
+    // A panicking mock reverts its own flag, so the test ends the simulated outage.
     setup
         .intents
-        .call(setup.intents.id(), "set_fail_next_shield")
-        .args_json(json!({ "fail": true }))
-        .transact()
-        .await?
-        .into_result()?;
-    let claim_id = create_one(&setup, 1).await?;
-    claim_one(&setup, claim_id).await?.into_result()?;
-    let failed = claim_record(&setup, claim_id).await?;
-    assert_eq!(failed["payout_status"], "payout_failed");
-
-    setup
-        .intents
-        .call(setup.intents.id(), "set_fail_next_shield")
+        .call(setup.intents.id(), "set_fail_next_deposit")
         .args_json(json!({ "fail": false }))
         .transact()
         .await?
@@ -433,16 +422,60 @@ async fn mock_failed_shield_can_be_recovered_by_the_recipient() -> anyhow::Resul
         .max_gas()
         .transact()
         .await?;
+    assert!(
+        recover.receipt_failures().is_empty(),
+        "recipient recovery must unwrap and pay: {:?}",
+        recover.failures()
+    );
     recover.into_result()?;
     let recovered = claim_record(&setup, claim_id).await?;
     assert_eq!(recovered["payout_status"], "recovered");
-    let public: NearToken = setup
+    let credited: NearToken = setup
         .intents
         .view(setup.intents.id(), "public_balance_of")
         .args_json(json!({ "account_id": PAYOUT }))
         .await?
         .json()?;
-    assert_eq!(public, NearToken::from_near(1));
+    assert_eq!(credited, NearToken::from_near(1));
+    Ok(())
+}
+
+#[tokio::test]
+async fn mock_failed_deposit_can_be_refunded_after_the_recipient_window() -> anyhow::Result<()> {
+    // SIMULATED deposit failure, then unwrap and refund after the recovery window.
+    let setup = confidential_setup("rfw").await?;
+    setup
+        .intents
+        .call(setup.intents.id(), "set_fail_next_deposit")
+        .args_json(json!({ "fail": true }))
+        .transact()
+        .await?
+        .into_result()?;
+    let claim_id = create_one(&setup, 1).await?;
+    let sender_before = setup.sender.view_account().await?.balance;
+    claim_one(&setup, claim_id).await?.into_result()?;
+    setup.worker.fast_forward(5).await?;
+    let refund = setup
+        .sender
+        .call(setup.escrow.id(), "refund_failed_payout")
+        .args_json(json!({ "claim_id": claim_id.to_string() }))
+        .max_gas()
+        .transact()
+        .await?;
+    assert!(
+        refund.receipt_failures().is_empty(),
+        "refund after the window must unwrap: {:?}",
+        refund.failures()
+    );
+    refund.into_result()?;
+    let refunded = claim_record(&setup, claim_id).await?;
+    assert_eq!(refunded["refunded"], true);
+    assert_eq!(refunded["payout_status"], "refunded");
+    let sender_after = setup.sender.view_account().await?.balance;
+    assert!(
+        sender_after > sender_before,
+        "sender must receive the failed payout back after the recipient window"
+    );
     Ok(())
 }
 
@@ -462,18 +495,18 @@ async fn mock_double_payout_is_rejected() -> anyhow::Result<()> {
         .transact()
         .await?;
     assert!(retry.is_failure(), "retry after a paid claim must fail");
-    let shielded: NearToken = setup
+    let credited: NearToken = setup
         .intents
-        .view(setup.intents.id(), "simulated_confidential_balance_of")
+        .view(setup.intents.id(), "public_balance_of")
         .args_json(json!({ "account_id": PAYOUT }))
         .await?
         .json()?;
-    assert_eq!(shielded, NearToken::from_near(1));
+    assert_eq!(credited, NearToken::from_near(1));
     Ok(())
 }
 
 #[tokio::test]
-async fn rogue_key_added_by_key_admin_cannot_pay_an_earlier_claim() -> anyhow::Result<()> {
+async fn payment_created_before_rotation_stays_claimable() -> anyhow::Result<()> {
     let fixture = claim_fixture();
     let public_inputs = fixture["public_inputs"].as_array().expect("public inputs");
     let fixture_modulus = modulus_hex_from_public(public_inputs);
@@ -487,6 +520,14 @@ async fn rogue_key_added_by_key_admin_cannot_pay_an_earlier_claim() -> anyhow::R
         "claim fixture minExp is outside the contract window; regenerate the synthetic claim proof"
     );
     let root = worker.root_account()?;
+    let mock = root
+        .create_subaccount("roguem")
+        .initial_balance(NearToken::from_near(5))
+        .transact()
+        .await?
+        .into_result()?;
+    mock.deploy(&wasm("mock_intents")).await?.into_result()?;
+    mock.call(mock.id(), "new").transact().await?.into_result()?;
     let escrow = root
         .create_subaccount("rogue")
         .initial_balance(NearToken::from_near(10))
@@ -500,10 +541,11 @@ async fn rogue_key_added_by_key_admin_cannot_pay_an_earlier_claim() -> anyhow::R
             "owner": root.id(),
             "key_admin": root.id(),
             "vk": fixture["vk"],
-            "mock_intents": null,
+            "mock_intents": mock.id(),
             "audience": AUD,
             "registry_kind": "synthetic-test",
             "moduli_hex": [dummy],
+            "payout_route": "mock-shield",
         }))
         .transact()
         .await?
@@ -528,7 +570,7 @@ async fn rogue_key_added_by_key_admin_cannot_pay_an_earlier_claim() -> anyhow::R
         hasher.update(padded);
         hex::encode(hasher.finalize())
     };
-    let expiry_ns = worker.view_block().await?.timestamp() + 60_000_000_000;
+    let expiry_ns = worker.view_block().await?.timestamp() + 600_000_000_000;
     let created = sender
         .call(escrow.id(), "create_claim")
         .args_json(json!({
@@ -542,13 +584,7 @@ async fn rogue_key_added_by_key_admin_cannot_pay_an_earlier_claim() -> anyhow::R
         .into_result()?;
     let claim_id: u64 = created.json()?;
 
-    root.call(escrow.id(), "set_synthetic_moduli")
-        .args_json(json!({ "moduli_hex": [fixture_modulus] }))
-        .transact()
-        .await?
-        .into_result()?;
-
-    let stolen = sender
+    let early = sender
         .call(escrow.id(), "claim")
         .args_json(json!({
             "claim_id": claim_id.to_string(),
@@ -560,16 +596,48 @@ async fn rogue_key_added_by_key_admin_cannot_pay_an_earlier_claim() -> anyhow::R
         .transact()
         .await?;
     assert!(
-        stolen.is_failure(),
-        "a key added after create_claim must not pay that payment"
+        early.is_failure(),
+        "a proof under a key that is not current or recently retired must fail"
     );
+
+    root.call(escrow.id(), "set_synthetic_moduli")
+        .args_json(json!({ "moduli_hex": [fixture_modulus] }))
+        .transact()
+        .await?
+        .into_result()?;
+    let retired: serde_json::Value = escrow.view(escrow.id(), "retired_moduli").await?.json()?;
+    assert!(
+        retired
+            .as_array()
+            .expect("retired")
+            .iter()
+            .any(|item| item["modulus_hex"] == dummy),
+        "the previous key must stay claimable during the grace window"
+    );
+
+    let claimed = sender
+        .call(escrow.id(), "claim")
+        .args_json(json!({
+            "claim_id": claim_id.to_string(),
+            "payout_account": PAYOUT,
+            "proof": fixture["proof"],
+            "public_inputs": fixture["public_inputs"],
+        }))
+        .max_gas()
+        .transact()
+        .await?;
+    assert!(
+        claimed.receipt_failures().is_empty(),
+        "a payment created before rotation must stay claimable: {:?}",
+        claimed.failures()
+    );
+    claimed.into_result()?;
     let record: serde_json::Value = escrow
         .view(escrow.id(), "get_claim")
         .args_json(json!({ "claim_id": claim_id.to_string() }))
         .await?
         .json()?;
-    assert_eq!(record["claimed"], false);
-    assert_eq!(record["payout_status"], "open");
+    assert_eq!(record["payout_status"], "paid");
     Ok(())
 }
 

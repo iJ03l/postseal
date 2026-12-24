@@ -20,7 +20,7 @@ A shared contract run by this project is rejected. That would leave a hidden tru
 
 Google rotates the RSA keys that sign ID tokens. The integrator's `key_admin` proposes the new moduli with `set_google_moduli`. The new list stays pending until `key_delay_ns` has passed. Anyone can then call `activate_google_moduli`. Production init defaults that delay to 24 hours. A `test-fakes` init defaults it to 0.
 
-`create_claim` stores a snapshot of the moduli that are active at that moment. A key added later cannot pay that payment. If Google stops signing with every key in the snapshot before expiry, the claim fails closed and the sender refunds after expiry.
+A claim accepts a modulus that is currently active, or a modulus retired within the grace window. Production grace is 7 days. A payment created before a rotation stays claimable with the new Google key, and a token signed just before rotation stays claimable with the retired key until grace ends.
 
 If the update is late, claims whose tokens use a new key fail closed. The proof still has to match a modulus in that payment's snapshot.
 
@@ -41,9 +41,9 @@ Synthetic registries, mock intents, and a public payout route exist only in the 
 
 ## Payout
 
-On a valid claim the contract marks the payment `paying`. It wraps the deposit, deposits wNEAR to the intents ledger under the contract's own account, and shields with `mt_transfer` to the treasury. The memo names the bound payout account. `claimed` becomes true only after the shield callback succeeds.
+On a valid claim the contract marks the payment `paying`. It wraps the deposit and deposits wNEAR to the intents ledger with `msg` set to the bound payout account. `claimed` becomes true only after that public credit succeeds. The contract does not transfer to the Confidential Intents treasury.
 
-A failed wrap, deposit, or shield leaves the claim `payout_failed`. Anyone can call `retry_payout`. The recipient path can call `recover_to_recipient`, which sends the value to the bound payout account as a public balance. Only the sender can call `refund_failed_payout`.
+A failed wrap or deposit leaves the claim `payout_failed`. Anyone can call `retry_payout`. The recipient path can call `recover_to_recipient`. After a failed deposit, recovery credits the bound payout account on the public intents ledger. Only the sender can call `refund_failed_payout`, and only after the recipient recovery window. Production sets that window to 7 days.
 
 The live shield against `intents.near` is not run yet. Testnet has no `intents.near`.
 
