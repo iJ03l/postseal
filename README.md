@@ -1,14 +1,48 @@
 # postseal
 
-Pay someone's email privately, even if they don't have a wallet yet.
+**Pay any email, without exposing whose it is.**
 
-This repository is unaudited. Do not use it with other people's money.
+postseal is an SDK plus a sealed-server image for paying a Gmail or Google Workspace address on NEAR before the recipient has a named wallet. Integrators run the server themselves. This project hosts nothing. The repository is unaudited. Do not use it with other people's money.
 
-postseal is an SDK plus a sealed-server image. Integrators run that server themselves. This project hosts nothing. Each integrator supplies a TEE, a Google client ID, and a NEAR Intents key through config. There is no default host.
+[![NEAR Testnet](https://img.shields.io/badge/NEAR-Testnet-00C08B?style=flat-square)](https://explorer.testnet.near.org/accounts/postseal-escrow-82b1b85f.testnet)
+[![TypeScript SDK](https://img.shields.io/badge/TypeScript-SDK-3178C6?style=flat-square)](packages/core)
+[![Intel TDX](https://img.shields.io/badge/Intel_TDX-dstack-0071C5?style=flat-square)](docs/TEE.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
-## Shortest integration
+> **Status:** unaudited. First commit **23 Dec 2026**. Testnet claims used a synthetic token, the dstack simulator, and a mock payout. A real Google login, real TDX hardware, and a live Confidential Intents payout have not been run.
 
-This snippet is copied from `packages/react/test/integration.test.mjs`, which passes. It is 11 lines.
+---
+
+## Try It Locally
+
+These steps were run from a clean checkout of this repository. They do not need a TDX machine. A real claim does.
+
+1. Clone the repository and enter it.
+2. Install and test the TypeScript SDK:
+
+```bash
+npm install --prefix packages/core
+npm test --prefix packages/core
+npm install --prefix packages/react
+npm test --prefix packages/react
+```
+
+3. Run the example app. It commits an email locally and prints a claim link. It does not send a NEAR transaction:
+
+```bash
+npm install --prefix examples/pay-email
+node examples/pay-email/src/app.mjs
+```
+
+4. Scaffold an integrator config:
+
+```bash
+node packages/cli/src/postseal.mjs init ./my-postseal
+```
+
+5. Stop here unless you have an Intel TDX machine, a Google client ID, proving files, and a deployed contract. The claim page refuses a token until the quote, the pinned measurements, and the encryption-key binding verify. Attestation has not yet run on real TDX hardware. See [docs/QUICKSTART.md](docs/QUICKSTART.md).
+
+The short React snippet below is the one checked by `packages/react/test/integration.test.mjs`:
 
 ```tsx
 import { PostsealProvider, usePostseal, ClaimButton } from "@postseal/react";
@@ -27,38 +61,248 @@ function PayForm() {
 
 The email is committed locally. The plain email is not sent to the settlement contract.
 
-A claim also needs the integrator's prover URL, pinned measurements, and a signer. The client verifies the quote, the measurements, and the encryption-key binding before it sends a Google token.
+---
 
-## How it works
+## Why postseal & Why NEAR?
 
-A sender locks funds on NEAR against a salted commitment of the recipient email. The recipient signs in with Google and proves control of that email without putting the email on chain. The claim is bound to one payout destination. If nobody claims before expiry, the sender can refund.
+### The Problem
 
-Each integrator deploys its own contract. The accepted Google client ID is stored on the payment when it is created. The integrator's `key_admin` updates Google keys. See [docs/CONTRACT.md](docs/CONTRACT.md).
+A sender who wants to pay an email address usually needs the recipient to already have a wallet, or needs a custodian to hold the money and the email. Putting the email on a public chain exposes whose payment it is. A payment that can be claimed by any app that saw a Google token can be stolen by that app.
 
-The intended payout route is NEAR Intents Confidential Intents.
+### The postseal Solution
 
-Google is the only sign-in method in scope. The only shipped TEE adapter is Intel TDX through dstack. See [docs/TEE.md](docs/TEE.md).
+- **Salted email commitment:** the sender locks funds against `sha256` of a domain tag, a 32-byte salt, and the normalized email. The salt stays in the claim link. The chain stores the commitment, not the email.
+- **Google proof bound to one payout:** the recipient signs in with Google and proves control of that email. The proof nonce is bound to the claim id and one payout account. A proof made for one account cannot pay another.
+- **Audience fixed on the payment:** the Google client ID is stored when the payment is created. A proof for a different app cannot claim it.
+- **Refund if nobody claims:** after expiry, only the sender can take the deposit back.
+- **Integrator-run server:** the prover is meant to run in the integrator's own TDX machine. The client checks the quote before it sends a Google token.
 
-## What an integrator provides
+### Why NEAR
 
-The full list is in [docs/INTEGRATOR.md](docs/INTEGRATOR.md):
+The claim proof is a Groth16 proof. NEAR verifies it with the `alt_bn128` host functions, so the escrow can check the proof in the same transaction that moves the deposit. Each integrator deploys its own contract. The intended private payout uses NEAR Intents Confidential Intents. `intents.near` is mainnet only. That live payout has not been run.
 
-1. An Intel TDX machine running dstack, on Phala Cloud or self-hosted.
+---
+
+## Architecture
+
+```text
+┌────────────────────────────────────────────────────────────────────┐
+│  Sender app and TypeScript SDK                                     │
+│  • commit the email locally                                        │
+│  • create_claim on the integrator contract                         │
+│  • share the claim link, including the salt                        │
+└───────────────────────────────┬────────────────────────────────────┘
+                                │ claim link
+┌───────────────────────────────▼────────────────────────────────────┐
+│  Claim page                                                        │
+│  • show the payout account before Google sign-in                   │
+│  • verify the TDX quote before sending the token   [not run on TDX]│
+└───────────────────────────────┬────────────────────────────────────┘
+                                │ encrypted ID token
+┌───────────────────────────────▼────────────────────────────────────┐
+│  Integrator's sealed TDX server (dstack)           [not run on TDX]│
+│  • decrypt the token inside the attested machine                   │
+│  • build the Groth16 claim proof                                   │
+│  • Google JWKS keys, refreshed by the integrator                   │
+└───────────────────────────────┬────────────────────────────────────┘
+                                │ claim(proof, payout account)
+┌───────────────────────────────▼────────────────────────────────────┐
+│  Integrator's NEAR contract                                        │
+│  • check the proof, audience, key registry, and payout nonce       │
+│  • today: mark claimed and send the deposit to the payout operator │
+│  • refund the sender after expiry if nobody claimed                │
+└───────────────────────────────┬────────────────────────────────────┘
+                                │ operator wrap, deposit, shield
+┌───────────────────────────────▼────────────────────────────────────┐
+│  NEAR Intents payout                               [not run live]  │
+│  • wrap.near, then intents.near, then Confidential Intents         │
+│  • testnet runs used a mock shield, not intents.near               │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## On-Chain Contract Reference
+
+Source: [`contracts/postseal/src/lib.rs`](contracts/postseal/src/lib.rs).
+
+### Methods
+
+- [`new`](contracts/postseal/src/lib.rs): store the owner, key admin, verifying key, audience, registry kind, moduli, and payout route.
+- [`create_claim`](contracts/postseal/src/lib.rs): lock the attached deposit against a commitment, expiry, and audience.
+- [`claim`](contracts/postseal/src/lib.rs): verify the claim proof and pay the bound payout route.
+- [`refund`](contracts/postseal/src/lib.rs): return an unclaimed deposit to the sender after expiry.
+- [`set_google_moduli`](contracts/postseal/src/lib.rs): replace the Google RSA moduli. Only `key_admin` can call it, and only on a Google registry.
+- [`set_synthetic_moduli`](contracts/postseal/src/lib.rs): replace the synthetic test moduli. Rejected on a Google registry.
+- [`get_claim`](contracts/postseal/src/lib.rs): return one claim record, or null.
+- [`moduli`](contracts/postseal/src/lib.rs): return the current RSA moduli.
+- [`key_admin`](contracts/postseal/src/lib.rs): return the account that may rotate registry moduli.
+- [`owner`](contracts/postseal/src/lib.rs): return the deployment owner.
+- [`audience`](contracts/postseal/src/lib.rs): return the default shared claim audience.
+- [`payout_route`](contracts/postseal/src/lib.rs): return the configured payout route.
+- [`payout_operator`](contracts/postseal/src/lib.rs): return the payout operator, if one was set.
+- [`probe_verify`](contracts/postseal/src/lib.rs): verify a Groth16 proof without paying a claim.
+
+### State & Proof
+
+- A claim record stores `sender`, `commitment_hex`, `amount`, `expiry_ns`, `claimed`, `refunded`, and `audience`.
+- The claim proof has 25 public inputs: the public key hash, 17 RSA limbs, the commitment halves, the audience hash halves, the payout nonce halves, and `minExp`.
+- The contract rebuilds the commitment, audience, and payout nonce checks from the stored claim. It accepts a modulus only when that modulus is in the deployment registry.
+- The Groth16 verifier is in [`contracts/postseal/src/groth16.rs`](contracts/postseal/src/groth16.rs).
+- The email, the salt, and the ID token are not written to the contract.
+
+---
+
+## NEAR Testnet Deployment & Measured Performance
+
+These runs used a synthetic token, a synthetic or Google registry as noted, the dstack simulator, and a mock payout. They are not a Google login, not real TDX, and not Confidential Intents.
+
+- **Synthetic escrow:** [`postseal-escrow-82b1b85f.testnet`](https://explorer.testnet.near.org/accounts/postseal-escrow-82b1b85f.testnet)
+- **Mock intents:** [`postseal-mock-a2409335.testnet`](https://explorer.testnet.near.org/accounts/postseal-mock-a2409335.testnet)
+- **Sender:** [`postseal-sender-51c016b9.testnet`](https://explorer.testnet.near.org/accounts/postseal-sender-51c016b9.testnet)
+- **Google registry escrow:** [`postseal-google-2aa993cf.testnet`](https://explorer.testnet.near.org/accounts/postseal-google-2aa993cf.testnet)
+
+Gas below is transaction gas plus receipt gas, read back from the recorded testnet transactions on 2026-12-24.
+
+| Step | Result | Gas burnt | Explorer |
+| --- | --- | --- | --- |
+| Create claim | succeeded | 2.920 TGas | [Tx](https://explorer.testnet.near.org/transactions/GZbqcaLta1x24AbJ4ahWc4M5hHKnVuBhTGiDuTGKjinD) |
+| Claim | succeeded | 69.369 TGas | [Tx](https://explorer.testnet.near.org/transactions/Hvx6Na9N26kJhgkZZqcXe5LdmiPUReRfHs7z47VM7MsZ) |
+| Refund after expiry | succeeded | 3.566 TGas | [Tx](https://explorer.testnet.near.org/transactions/GTw339YiGD1fYkLn967rHE64JfB2kfchHiPDYxFoT2pn) |
+| Double claim | rejected | 2.185 TGas | [Tx](https://explorer.testnet.near.org/transactions/4s1n6Znponaj858VM8oWcMeXi4wwXD8m7XWEFL7nvgWv) |
+
+The earlier server-prover note recorded 69.24 TGas for a synthetic claim, transaction plus receipts. See [docs/TESTNET.md](docs/TESTNET.md) and [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md).
+
+Proof time and memory, from [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md) and [measurements/results.json](measurements/results.json). The VM had no TDX. These are not phone measurements.
+
+| Measurement | Value |
+| --- | --- |
+| Claim circuit constraints | 2,049,177 |
+| Server proof, witness plus prove | 8.94 s |
+| Server end to end, decrypt, witness, and prove | 9.3 s |
+| Peak process-tree memory during a server proof | 1,355 MiB |
+| Headless Chromium, 1024-byte circuit, no throttle | 63.328 s, peak summed RSS 8,274,164 KiB |
+
+### Automated Verification
+
+- **Rust unit and sandbox tests:** `./scripts/run_local_tests.sh` builds the contracts and runs the commitment, sandbox claim, and production fail-closed tests. The sandbox claim uses a synthetic proof and a mock shield.
+- **SDK tests:** `npm test --prefix packages/core` and `npm test --prefix packages/react`.
+- **Server, CLI, and webhook tests:** `npm test --prefix packages/server`, `npm test --prefix packages/cli`, and `npm test --prefix packages/webhooks`.
+- **Production fail-closed checks:** `node tests/production_fail_closed.mjs`.
+- **Spec vectors:** `node conformance/run.mjs`.
+
+---
+
+## What You Bring
+
+The full list is in [docs/INTEGRATOR.md](docs/INTEGRATOR.md). In short, an integrator brings:
+
+1. An Intel TDX machine running dstack.
 2. A Google OAuth client ID and the claim page origin.
-3. A NEAR account that deploys the integrator's own contract and remains `key_admin`.
+3. A NEAR account that deploys that integrator's own contract.
 4. Current Google RSA moduli.
 5. A Groth16 verifying key from a real ceremony.
 6. A payout operator account.
-7. `ONE_CLICK_API_KEY` for private quotes.
-8. An RPC URL.
-9. CORS origins for the claim page.
-10. A container registry and HTTPS URLs for the proving files.
-11. Pinned TDX measurements from the integrator's first real boot.
-12. A PCCS URL if Intel PCS is not used.
+7. `ONE_CLICK_API_KEY` for private quotes. Do not commit it.
+8. An RPC URL, CORS origins, a container registry, proving-file URLs, pinned TDX measurements, and a PCCS URL if Intel PCS is not used.
 
-## Status
+---
 
-Each row is marked real, tested with synthetic data, or not run yet.
+## Repository Structure
+
+```text
+├── circuits/                 # Noir JWT circuit and Circom claim circuits
+│   ├── google-jwt/           # Noir Google-style JWT checks
+│   └── groth16-jwt/          # Circom Groth16 claim circuit
+├── contracts/
+│   ├── postseal/             # NEAR escrow and Groth16 verifier
+│   └── mock-intents/         # Local mock shield. Not NEAR Intents
+├── crates/
+│   ├── postseal-zk/          # Commitment, JWT helpers, and proof checks
+│   └── feasibility-tests/    # Sandbox and production fail-closed tests
+├── packages/
+│   ├── core/                 # TypeScript SDK
+│   ├── react/                # React provider, hook, and claim button
+│   ├── server/               # Integrator server starter
+│   ├── cli/                  # Config scaffold and settings check
+│   └── webhooks/             # Signed claim status helper
+├── server/                   # Sealed prover process
+├── web/                      # Claim page and proof page. Not deployed
+├── examples/pay-email/       # Example that uses only the public SDK
+├── spec/                     # 0.1 draft and test vectors
+├── docs/                     # Integrator, testnet, proof, and payout notes
+├── fixtures/                 # Synthetic proofs and verification keys
+├── measurements/             # Recorded proof and gas measurements
+├── registry/                 # Google JWKS snapshot used by earlier runs
+├── scripts/                  # Local tests, proof helpers, and deploy scripts
+├── deploy/                   # dstack and Phala compose examples
+├── docker/                   # Sealed-server entrypoint
+├── conformance/              # Spec vector checks
+└── tests/                    # Production fail-closed checks
+```
+
+---
+
+## Local Development & Verification
+
+```bash
+./scripts/run_local_tests.sh
+npm test --prefix packages/core
+npm test --prefix packages/react
+npm test --prefix packages/webhooks
+npm test --prefix packages/server
+npm test --prefix packages/cli
+node tests/production_fail_closed.mjs
+node conformance/run.mjs
+```
+
+The sandbox tests need the release wasm files built by `./scripts/run_local_tests.sh`. They use synthetic tokens and local keys only. `target/`, `node_modules/`, proving keys, powers of tau files, and other build outputs are not stored in git.
+
+The Noir and Circom proof builds are in [docs/PROOF_BUILD.md](docs/PROOF_BUILD.md).
+
+Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md). The earlier server prover notes are in [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md). The developer-kit testnet run is in [docs/TESTNET.md](docs/TESTNET.md). The open specification is in [spec/](spec/). The integrator quickstart is in [docs/QUICKSTART.md](docs/QUICKSTART.md). The Phala example is in [docs/PHALA_DEPLOY.md](docs/PHALA_DEPLOY.md). The mainnet payout runbook is in [docs/MAINNET_RUNBOOK.md](docs/MAINNET_RUNBOOK.md). The payout design note is in [docs/PAYOUT.md](docs/PAYOUT.md).
+
+---
+
+## Credits & Prior Art
+
+- [zkemail/noir-jwt](https://github.com/zkemail/noir-jwt), Apache-2.0. Noir JWT verification library used by the Google-style circuit.
+- [noir-jwt on npm](https://registry.npmjs.org/noir-jwt), MIT. Input helper for that library.
+- [zkemail/zk-jwt](https://github.com/zkemail/zk-jwt) and [@zk-email/jwt-tx-builder-circuits](https://registry.npmjs.org/@zk-email/jwt-tx-builder-circuits), MIT. Circom JWT verifier and claim extractors. The circom compiler and circomlib are GPL-3.0 and are not vendored here.
+- [jwt.zk.email](https://jwt.zk.email), public demo of ZK JWT checks.
+- [Sui zkLogin](https://sui.io/zklogin), ephemeral-key and salt design for hiding an OAuth identity.
+- [NEAR Intents docs](https://docs.near-intents.org/), including [Confidential Intents](https://docs.near-intents.org/integration/market-makers/confidential-intents).
+
+Paying an email before the recipient has signed up is not new. Privy and similar wallet services already pregenerate wallets for email addresses. postseal differs in the claim check and the custody path: the chain stores a salted commitment, the claim needs a Google proof bound to one payout account and one audience, and each integrator deploys its own NEAR contract. The private payout is the intended last step. It is not live yet.
+
+---
+
+## What's Next
+
+- Finish a contract payout that wraps, deposits, and shields without a human operator holding the money.
+- Delay new Google keys, snapshot keys on each payment, and report whether a deployment still has a full access key.
+- Run a real Google login, real TDX attestation, and a live Confidential Intents payout.
+- Replace the single-machine setup keys with a multi-party ceremony.
+- Get an independent review before anyone uses this with other people's money.
+
+---
+
+## Known Limits
+
+Until the payout and key fixes land:
+
+- **On claim, the money goes to a payout operator the integrator controls.** The contract marks the payment claimed and transfers the deposit to that operator. There is no code yet that wraps, deposits, or shields it. The operator can keep the money. The recipient has no recourse, because the claim is already spent.
+- **The integrator can take unclaimed money.** `key_admin` can call `set_google_moduli` with an RSA key it made and then prove any email. Whoever holds a full access key on the contract account can also redeploy the code.
+
+Also:
+
+- Not run with a real Google login, real TDX hardware, or a live Confidential Intents payout.
+- The Groth16 keys in this repository come from a single-machine setup, not a multi-party ceremony.
+- No independent security review.
+- Public on chain: the amount, the time, the sender, the payout account, the claim id, the commitment, the audience, and the proof public signals. The shield memo, when a real shield is run, names the recipient account.
+- Google only, and only Gmail or Google Workspace addresses. A third-party mailbox is out of scope.
+- A phone browser proof missed the memory target. The working claim path is the server prover.
+- Testnet cannot finish Confidential Intents, because `intents.near` is mainnet only.
 
 | Item | Mark |
 | --- | --- |
@@ -72,85 +316,16 @@ Each row is marked real, tested with synthetic data, or not run yet.
 | Intel TDX attestation | Not run yet. Attestation has not yet run on real TDX hardware. |
 | Claim page served from a sealed TDX machine | Not run yet |
 | Confidential Intents payout | Not run yet. `intents.near` is mainnet only. |
-| Earlier testnet escrow claim and refund | Tested with synthetic data. See `docs/SERVER_PROVER.md`. |
-| Developer-kit testnet claim and refund on the audience-pinned contract | Tested with synthetic data. See `docs/TESTNET.md`. |
+| Earlier testnet escrow claim and refund | Tested with synthetic data. See [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md). |
+| Developer-kit testnet claim and refund on the audience-pinned contract | Tested with synthetic data. See [docs/TESTNET.md](docs/TESTNET.md). |
 | SDK local commitment, claim link, and webhook helper | Tested locally. Packages are private and unpublished. |
 
 Simulated means a local mock contract. It is not NEAR Intents.
 
-## Prior art
+The Google proof used a synthetic token signed by a locally generated RSA key. It was not issued by Google. Headless Chromium made that proof, and the run is not a real phone test. Peak browser memory stayed above 1 GB. The private payout was only simulated with a mock contract, including the testnet run.
 
-- [zkemail/noir-jwt](https://github.com/zkemail/noir-jwt), Apache-2.0. Noir JWT verification library used by the Google-style circuit.
-- [noir-jwt on npm](https://www.npmjs.com/package/noir-jwt), MIT. Input helper for that library.
-- [zkemail/zk-jwt](https://github.com/zkemail/zk-jwt) and [@zk-email/jwt-tx-builder-circuits](https://www.npmjs.com/package/@zk-email/jwt-tx-builder-circuits), MIT. Circom JWT verifier and claim extractors. The circom compiler and circomlib are GPL-3.0 and are not vendored here.
-- [jwt.zk.email](https://jwt.zk.email), public demo of ZK JWT checks.
-- [Sui zkLogin](https://sui.io/zklogin), ephemeral-key and salt design for hiding an OAuth identity.
-- [NEAR Intents docs](https://docs.near-intents.org/), including [Confidential Intents](https://docs.near-intents.org/integration/market-makers/confidential-intents).
+---
 
-## What was shown
+## License
 
-The Google proof used a synthetic token signed by a locally generated RSA key. It was not issued by Google. Headless Chromium made that proof, and the run is not a real phone test. Peak browser memory stayed above 1 GB. The private payout was only simulated with a mock contract, including the testnet run. It is not a live Confidential Intents payout.
-
-Constraint counts, browser numbers, and the testnet limits are in [docs/PROOF_SIZE.md](docs/PROOF_SIZE.md). The static proof page is in [web/](web/prove.html). It is not deployed. Hosting headers are in [web/HOSTING.md](web/HOSTING.md).
-
-## Run the tests
-
-Rust tests, including the local NEAR sandbox:
-
-```bash
-./scripts/run_local_tests.sh
-```
-
-The sandbox tests need the release wasm files built by that script. They use synthetic tokens and local keys only. `target/`, `node_modules/`, proving keys, powers of tau files, and other build outputs are not stored in git.
-
-SDK, server, and CLI tests:
-
-```bash
-npm test --prefix packages/core
-npm test --prefix packages/react
-npm test --prefix packages/webhooks
-npm test --prefix packages/server
-npm test --prefix packages/cli
-node tests/production_fail_closed.mjs
-node conformance/run.mjs
-```
-
-Noir JWT proof, if `nargo` 1.0.0-beta.11 and `bb` 0.87.0 are installed:
-
-```bash
-mkdir -p /tmp/noir-jwt-tool
-cd /tmp/noir-jwt-tool
-npm install noir-jwt@0.4.5
-cd -
-node scripts/generate_synthetic_jwt_inputs.mjs /tmp/postseal-jwt
-cp /tmp/postseal-jwt/Prover.toml circuits/google-jwt/Prover.toml
-cd circuits/google-jwt
-nargo execute
-bb prove -b target/google_jwt.json -w target/google_jwt.gz -o target/proof --write_vk --verify -s ultra_honk
-```
-
-`Prover.toml` is generated locally and is gitignored.
-
-Circom claim proof, if circom 2.2.3 and snarkjs are installed. The claim circuit needs the public BN254 powers of tau file for 2^21 constraints:
-
-```bash
-mkdir -p /tmp/circom-jwt/build-claim /tmp/ptau
-cd /tmp/circom-jwt
-npm install @zk-email/jwt-tx-builder-circuits@0.1.0 circomlib snarkjs
-curl -L -o /tmp/ptau/powersOfTau28_hez_final_21.ptau https://circom.info/powersOfTau28_hez_final_21.ptau
-node /path/to/postseal/scripts/generate_synthetic_jwt_inputs.mjs /tmp/postseal-jwt
-node /path/to/postseal/scripts/generate_circom_claim_input.mjs /tmp/postseal-jwt/synthetic-token.json /tmp/circom-jwt/claim-input.json
-circom /path/to/postseal/circuits/groth16-jwt/jwt_claim_private.circom --r1cs --wasm --sym -l node_modules -o build-claim
-node build-claim/jwt_claim_private_js/generate_witness.js build-claim/jwt_claim_private_js/jwt_claim_private.wasm claim-input.json claim-valid.wtns
-snarkjs groth16 setup build-claim/jwt_claim_private.r1cs /tmp/ptau/powersOfTau28_hez_final_21.ptau build-claim/circuit_0000.zkey
-snarkjs zkey contribute build-claim/circuit_0000.zkey build-claim/circuit_final.zkey --name="local feasibility contribution" -e="postseal local feasibility contribution"
-snarkjs zkey export verificationkey build-claim/circuit_final.zkey build-claim/verification_key.json
-snarkjs groth16 prove build-claim/circuit_final.zkey claim-valid.wtns proof-claim.json public-claim.json
-PROOF_LABEL='SYNTHETIC Groth16 claim proof. Not produced from a Google token.' \
-  node /path/to/postseal/scripts/snarkjs_to_near_groth16.mjs \
-  build-claim/verification_key.json proof-claim.json public-claim.json near-claim.json
-```
-
-The local setup above is a feasibility setup, not a production ceremony. The committed fixtures are labelled synthetic proofs and verification keys. They are not proving keys.
-
-Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md). The earlier server prover notes are in [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md). The developer-kit testnet run is in [docs/TESTNET.md](docs/TESTNET.md). The open specification is in [spec/](spec/). The integrator quickstart is in [docs/QUICKSTART.md](docs/QUICKSTART.md). The Phala example is in [docs/PHALA_DEPLOY.md](docs/PHALA_DEPLOY.md). The mainnet payout runbook is in [docs/MAINNET_RUNBOOK.md](docs/MAINNET_RUNBOOK.md).
+This project is licensed under the [MIT License](LICENSE).
