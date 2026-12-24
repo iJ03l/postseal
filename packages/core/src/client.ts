@@ -8,7 +8,14 @@ import {
 } from "./email.js";
 import { buildClaimLink } from "./link.js";
 import { claimState, viewFunction, type ClaimRecord, type ClaimState } from "./rpc.js";
-import { encryptEnvelope, fetchAttestation } from "./attest.js";
+import { encryptEnvelope } from "./attest.js";
+import {
+  DstackTdxProvider,
+  verifyBeforeToken,
+  type QuoteVerifier,
+  type TdxMeasurement,
+  type TeeProvider,
+} from "./tee.js";
 
 export type SendCall = {
   contractId: string;
@@ -33,6 +40,10 @@ export type PostsealConfig = {
   network?: string;
   appName?: string;
   proverUrl?: string;
+  pccsUrl?: string;
+  tee?: TeeProvider;
+  expectedMeasurements?: TdxMeasurement[];
+  verifyQuote?: QuoteVerifier;
   allowSimulator?: boolean;
   send?: SendFn;
 };
@@ -73,11 +84,15 @@ export class Postseal {
 
   constructor(config: PostsealConfig) {
     assertAudience(config.audience);
+    const tee =
+      config.tee ??
+      (config.proverUrl ? new DstackTdxProvider(config.proverUrl, config.pccsUrl) : undefined);
     this.config = {
       network: "testnet",
       appName: "postseal",
       allowSimulator: false,
       ...config,
+      ...(tee ? { tee } : {}),
     };
   }
 
@@ -144,10 +159,17 @@ export class Postseal {
       throw new PostsealError("claim_closed", `Claim is ${current.state}.`);
     }
     const nonce = await payoutNonce(input.claimId, input.payoutAccount);
-    const attested = await fetchAttestation(this.config.proverUrl);
-    if (attested.simulated && !this.config.allowSimulator) {
-      throw new PostsealError("simulator_refused", "Simulator attestation is refused.");
+    if (!this.config.tee) {
+      throw new PostsealError("attestation_failed", "A TEE provider is required to claim.");
     }
+    if (!this.config.expectedMeasurements?.length) {
+      throw new PostsealError("measurements_required", "Pinned measurements are required before a token is sent.");
+    }
+    const attested = await verifyBeforeToken(
+      this.config.tee,
+      this.config.expectedMeasurements,
+      this.config.verifyQuote,
+    );
     const envelope = await encryptEnvelope(attested.public_key, {
       id_token: input.idToken,
       claim_id: input.claimId,

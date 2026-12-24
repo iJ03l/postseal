@@ -1,4 +1,5 @@
 import { type ClaimRecord, type ClaimState } from "./rpc.js";
+import { type QuoteVerifier, type TdxMeasurement, type TeeProvider } from "./tee.js";
 export type SendCall = {
     contractId: string;
     method: string;
@@ -19,6 +20,10 @@ export type PostsealConfig = {
     network?: string;
     appName?: string;
     proverUrl?: string;
+    pccsUrl?: string;
+    tee?: TeeProvider;
+    expectedMeasurements?: TdxMeasurement[];
+    verifyQuote?: QuoteVerifier;
     allowSimulator?: boolean;
     send?: SendFn;
 };

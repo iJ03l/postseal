@@ -3,5 +3,6 @@ export { normalizeEmail, commitEmail, payoutNonce, audienceHash, parseSalt, asse
 export { buildClaimLink, parseClaimLink, type ClaimLinkParts } from "./link.js";
 export { claimState, viewFunction, type ClaimRecord, type ClaimState } from "./rpc.js";
 export { createPostseal, Postseal, type ClaimInput, type PayInput, type Payment, type PostsealConfig, type SendCall, type SendFn, type SendResult, type Status, } from "./client.js";
+export { DstackTdxProvider, verifyBeforeToken, quoteMeasurements, createIntelDcapVerifier, INTEL_PCS_URL, type QuoteVerifier, type TdxMeasurement, type TeeProvider, type TeeQuote, } from "./tee.js";
 export declare const SPEC_VERSION = "0.1";
 export declare const TEST_SHARED_AUDIENCE = "synthetic-client.apps.googleusercontent.com";

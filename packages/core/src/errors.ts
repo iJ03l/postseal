@@ -11,7 +11,8 @@ export type PostsealErrorCode =
   | "rpc_error"
   | "prover_error"
   | "attestation_failed"
-  | "simulator_refused";
+  | "simulator_refused"
+  | "measurements_required";
 
 export class PostsealError extends Error {
   readonly code: PostsealErrorCode;
