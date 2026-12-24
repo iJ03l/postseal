@@ -3,20 +3,25 @@
 //! `claim` verifies the Google-style claim proof. The proof must cover the
 //! RSA signature, issuer, audience, expiry, email_verified, salted email
 //! commitment, and payout nonce. The contract also checks that the public RSA
-//! modulus is in this deployment's key registry, and that the public audience
-//! hash matches the audience stored on that claim when the payment was created.
-//! The deployment audience is the default shared claim audience. A sender MAY
-//! pin a different audience on one payment.
+//! modulus is in the key snapshot stored on that payment, and that the public
+//! audience hash matches the audience stored on that claim when the payment
+//! was created. The deployment audience is the default shared claim audience.
+//! A sender MAY pin a different audience on one payment.
 //!
 //! A Google registry and a synthetic test registry are separate deployment
 //! kinds. A synthetic key cannot be added to a Google deployment.
+//!
+//! A production claim does not pay a human operator. The contract wraps the
+//! deposit, deposits wNEAR to the intents ledger under its own account, and
+//! shields with `mt_transfer`. The claim stays unpaid until that shield
+//! callback succeeds.
 
 mod groth16;
 
 use groth16::{verify_groth16, ProofJson, VerifyingKeyJson};
 use near_sdk::json_types::{U128, U64};
 use near_sdk::store::LookupMap;
-use near_sdk::{env, near, AccountId, Gas, NearToken, PanicOnDefault, Promise};
+use near_sdk::{env, near, AccountId, Gas, GasWeight, NearToken, PanicOnDefault, Promise};
 
 const DOMAIN_PAYOUT: &[u8] = b"postseal-payout-v1";
 const REGISTRY_GOOGLE: &str = "google";
@@ -34,6 +39,31 @@ const RSA_LIMB_BITS: usize = 121;
 const CLAIM_PUBLIC_INPUTS: usize = 25;
 const MAX_AUDIENCE_LEN: usize = 80;
 const MIN_EXP_MAX_AGE_SECS: u64 = 900;
+const DEFAULT_KEY_DELAY_NS: u64 = 86_400_000_000_000;
+const WRAP_STORAGE_MIN: u128 = 1_250_000_000_000_000_000_000;
+const TREASURY: &str = "51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a75e313e41665de7cbe";
+const STATUS_OPEN: &str = "open";
+const STATUS_PAYING: &str = "paying";
+const STATUS_PAID: &str = "paid";
+const STATUS_FAILED: &str = "payout_failed";
+const STATUS_REFUNDING: &str = "refunding";
+const STATUS_RECOVERING: &str = "recovering";
+const STATUS_REFUNDED: &str = "refunded";
+const STATUS_RECOVERED: &str = "recovered";
+const STEP_WRAP: &str = "wrap";
+const STEP_DEPOSIT: &str = "deposit";
+const STEP_SHIELD: &str = "shield";
+const STEP_MOCK: &str = "mock";
+const STEP_PUBLIC: &str = "public";
+const STEP_UNWRAP: &str = "unwrap";
+const STEP_WITHDRAW: &str = "withdraw";
+const YOCTO: NearToken = NearToken::from_yoctonear(1);
+const WRAP_GAS: Gas = Gas::from_tgas(20);
+const DEPOSIT_GAS: Gas = Gas::from_tgas(100);
+const SHIELD_GAS: Gas = Gas::from_tgas(40);
+const WITHDRAW_GAS: Gas = Gas::from_tgas(80);
+const CALLBACK_GAS: Gas = Gas::from_tgas(30);
+const STORAGE_GAS: Gas = Gas::from_tgas(15);
 
 #[near(serializers = [json, borsh])]
 #[derive(Clone)]
@@ -45,6 +75,11 @@ pub struct Claim {
     pub claimed: bool,
     pub refunded: bool,
     pub audience: String,
+    pub payout_status: String,
+    pub payout_account: Option<AccountId>,
+    pub payout_step: String,
+    pub payout_attempt: u64,
+    pub allowed_moduli: Vec<String>,
 }
 
 #[near(contract_state)]
@@ -62,6 +97,12 @@ pub struct Postseal {
     audience: String,
     payout_route: String,
     payout_operator: Option<AccountId>,
+    wrap_id: AccountId,
+    intents_id: AccountId,
+    key_delay_ns: u64,
+    pending_moduli: Vec<String>,
+    pending_activate_ns: u64,
+    wrap_registered: bool,
 }
 
 #[near]
@@ -77,6 +118,9 @@ impl Postseal {
         moduli_hex: Vec<String>,
         payout_route: Option<String>,
         payout_operator: Option<AccountId>,
+        wrap_id: Option<AccountId>,
+        intents_id: Option<AccountId>,
+        key_delay_ns: Option<U64>,
     ) -> Self {
         assert!(
             registry_kind == REGISTRY_GOOGLE || registry_kind == REGISTRY_SYNTHETIC,
@@ -91,6 +135,20 @@ impl Postseal {
                 mock_intents.is_none(),
                 "production build rejects mock intents"
             );
+            assert!(
+                payout_operator.is_none(),
+                "production build rejects a payout operator"
+            );
+            if let Some(wrap) = &wrap_id {
+                assert_eq!(wrap.as_str(), "wrap.near", "production wrap account is wrap.near");
+            }
+            if let Some(intents) = &intents_id {
+                assert_eq!(
+                    intents.as_str(),
+                    "intents.near",
+                    "production intents account is intents.near"
+                );
+            }
         }
         assert!(!audience.is_empty(), "audience required");
         assert!(
@@ -117,10 +175,6 @@ impl Postseal {
                 payout_route, PAYOUT_CONFIDENTIAL,
                 "production build requires confidential-intents payout"
             );
-            assert!(
-                payout_operator.is_some(),
-                "production build requires a payout operator"
-            );
         } else {
             assert!(
                 payout_route == PAYOUT_CONFIDENTIAL
@@ -133,11 +187,25 @@ impl Postseal {
             }
             if payout_route == PAYOUT_CONFIDENTIAL {
                 assert!(
-                    payout_operator.is_some(),
-                    "confidential-intents requires a payout operator"
+                    payout_operator.is_none(),
+                    "confidential-intents rejects a payout operator"
+                );
+                assert!(wrap_id.is_some(), "confidential-intents requires wrap_id");
+                assert!(
+                    intents_id.is_some(),
+                    "confidential-intents requires intents_id"
                 );
             }
         }
+        let wrap_id = wrap_id.unwrap_or_else(|| "wrap.near".parse().unwrap());
+        let intents_id = intents_id.unwrap_or_else(|| "intents.near".parse().unwrap());
+        let key_delay_ns = key_delay_ns.map(|value| value.0).unwrap_or_else(|| {
+            if cfg!(feature = "test-fakes") {
+                0
+            } else {
+                DEFAULT_KEY_DELAY_NS
+            }
+        });
         Self {
             owner,
             next_claim_id: 1,
@@ -150,11 +218,17 @@ impl Postseal {
             moduli_hex,
             audience,
             payout_route,
-            payout_operator,
+            payout_operator: None,
+            wrap_id,
+            intents_id,
+            key_delay_ns,
+            pending_moduli: Vec::new(),
+            pending_activate_ns: 0,
+            wrap_registered: false,
         }
     }
 
-    /// Replace the Google JWKS moduli. Rejected on a synthetic test deployment.
+    /// Propose replacement Google moduli. They stay inactive until the delay ends.
     pub fn set_google_moduli(&mut self, moduli_hex: Vec<String>) {
         assert_eq!(
             env::predecessor_account_id(),
@@ -165,14 +239,40 @@ impl Postseal {
             self.registry_kind, REGISTRY_GOOGLE,
             "google moduli can be set only on a google registry"
         );
-        assert!(!moduli_hex.is_empty(), "at least one RSA modulus required");
-        for modulus in &moduli_hex {
-            assert_modulus_hex(modulus);
-        }
-        self.moduli_hex = moduli_hex;
+        assert_moduli(&moduli_hex);
+        self.pending_moduli = moduli_hex;
+        self.pending_activate_ns = env::block_timestamp().saturating_add(self.key_delay_ns);
+        emit_event(
+            "google_moduli_proposed",
+            serde_json::json!({
+                "activate_ns": self.pending_activate_ns.to_string(),
+                "moduli_hex": self.pending_moduli,
+            }),
+        );
+    }
+
+    /// Anyone may activate a proposed Google key set after the public delay.
+    pub fn activate_google_moduli(&mut self) {
+        assert_eq!(
+            self.registry_kind, REGISTRY_GOOGLE,
+            "google moduli can be activated only on a google registry"
+        );
+        assert!(!self.pending_moduli.is_empty(), "no pending google moduli");
+        assert!(
+            env::block_timestamp() >= self.pending_activate_ns,
+            "google key delay has not ended"
+        );
+        self.moduli_hex = self.pending_moduli.clone();
+        self.pending_moduli.clear();
+        self.pending_activate_ns = 0;
+        emit_event(
+            "google_moduli_activated",
+            serde_json::json!({ "moduli_hex": self.moduli_hex }),
+        );
     }
 
     /// Replace the synthetic test moduli. Rejected on a Google deployment.
+    /// Existing payments keep the snapshot stored at create_claim.
     pub fn set_synthetic_moduli(&mut self, moduli_hex: Vec<String>) {
         assert_eq!(
             env::predecessor_account_id(),
@@ -183,15 +283,52 @@ impl Postseal {
             self.registry_kind, REGISTRY_SYNTHETIC,
             "synthetic moduli can be set only on a synthetic-test registry"
         );
-        assert!(!moduli_hex.is_empty(), "at least one RSA modulus required");
-        for modulus in &moduli_hex {
-            assert_modulus_hex(modulus);
-        }
+        assert_moduli(&moduli_hex);
         self.moduli_hex = moduli_hex;
+    }
+
+    /// Register this contract on the wrap account before the first confidential claim.
+    #[payable]
+    pub fn prepare_payout(&mut self) {
+        assert_eq!(
+            self.payout_route, PAYOUT_CONFIDENTIAL,
+            "prepare_payout is only for confidential-intents"
+        );
+        let deposit = env::attached_deposit();
+        assert!(
+            deposit.as_yoctonear() >= WRAP_STORAGE_MIN,
+            "wrap storage deposit required"
+        );
+        let _ = Promise::new(self.wrap_id.clone())
+            .function_call_weight(
+                "storage_deposit".to_string(),
+                serde_json::json!({
+                    "account_id": env::current_account_id(),
+                    "registration_only": true,
+                })
+                .to_string()
+                .into_bytes(),
+                deposit,
+                STORAGE_GAS,
+                GasWeight(1),
+            )
+            .then(self_callback("on_prepared", serde_json::json!({})));
     }
 
     pub fn moduli(&self) -> Vec<String> {
         self.moduli_hex.clone()
+    }
+
+    pub fn pending_moduli(&self) -> Vec<String> {
+        self.pending_moduli.clone()
+    }
+
+    pub fn pending_activate_ns(&self) -> U64 {
+        U64(self.pending_activate_ns)
+    }
+
+    pub fn key_delay_ns(&self) -> U64 {
+        U64(self.key_delay_ns)
     }
 
     pub fn registry_kind(&self) -> String {
@@ -222,6 +359,23 @@ impl Postseal {
         self.payout_operator.clone()
     }
 
+    pub fn wrap_id(&self) -> AccountId {
+        self.wrap_id.clone()
+    }
+
+    pub fn intents_id(&self) -> AccountId {
+        self.intents_id.clone()
+    }
+
+    pub fn wrap_registered(&self) -> bool {
+        self.wrap_registered
+    }
+
+    /// The verifying key is fixed at init. There is no setter.
+    pub fn verifying_key_locked(&self) -> bool {
+        true
+    }
+
     #[payable]
     pub fn create_claim(&mut self, commitment_hex: String, expiry_ns: U64, audience: String) -> u64 {
         let amount = env::attached_deposit();
@@ -244,6 +398,11 @@ impl Postseal {
                 claimed: false,
                 refunded: false,
                 audience: audience.clone(),
+                payout_status: STATUS_OPEN.to_string(),
+                payout_account: None,
+                payout_step: String::new(),
+                payout_attempt: 0,
+                allowed_moduli: self.moduli_hex.clone(),
             },
         );
         emit_event(
@@ -269,6 +428,7 @@ impl Postseal {
     ) {
         let claim_id = claim_id.0;
         let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
+        assert_eq!(record.payout_status, STATUS_OPEN, "claim is not open");
         assert!(!record.claimed, "already claimed");
         assert!(!record.refunded, "already refunded");
         assert!(env::block_timestamp() < record.expiry_ns.0, "claim expired");
@@ -287,8 +447,8 @@ impl Postseal {
 
         let modulus_hex = modulus_hex_from_limbs(&public_inputs[1..1 + RSA_LIMBS]);
         assert!(
-            self.moduli_hex.iter().any(|item| item == &modulus_hex),
-            "RSA modulus is not in this deployment registry"
+            record.allowed_moduli.iter().any(|item| item == &modulus_hex),
+            "RSA modulus is not in this payment key snapshot"
         );
 
         let expected = expected_claim_inputs(
@@ -305,46 +465,82 @@ impl Postseal {
             "invalid proof"
         );
 
-        record.claimed = true;
-        self.claims.insert(claim_id, record.clone());
+        if self.payout_route == PAYOUT_CONFIDENTIAL {
+            assert!(self.wrap_registered, "call prepare_payout before the first claim");
+            assert!(
+                env::account_balance().as_yoctonear() > record.amount.0.saturating_add(2),
+                "contract needs spare yoctoNEAR for wrap and intents calls"
+            );
+        }
+
+        record.payout_status = STATUS_PAYING.to_string();
+        record.payout_account = Some(payout_account.clone());
+        record.payout_attempt = 1;
         self.used_nullifiers.insert(nullifier_hex, true);
         emit_event(
-            "claim_paid",
+            "claim_paying",
             serde_json::json!({
                 "claim_id": claim_id.to_string(),
                 "payout_account": payout_account,
                 "amount": record.amount.0.to_string(),
             }),
         );
+        self.start_payout(claim_id, &mut record);
+        self.claims.insert(claim_id, record);
+    }
 
-        let amount = NearToken::from_yoctonear(record.amount.0);
-        if self.payout_route == PAYOUT_MOCK {
-            let mock = self
-                .mock_intents
-                .clone()
-                .expect("mock-shield requires mock_intents");
-            let _ = Promise::new(mock).function_call(
-                "shield".to_string(),
-                serde_json::json!({
-                    "recipient_id": payout_account,
-                    "memo": payout_account,
-                })
-                .to_string()
-                .into_bytes(),
-                amount,
-                Gas::from_tgas(40),
-            );
-        } else if self.payout_route == PAYOUT_CONFIDENTIAL {
-            let operator = self
-                .payout_operator
-                .clone()
-                .expect("confidential-intents requires a payout operator");
-            // The operator wraps, deposits to intents.near, and shields to the
-            // payout account. This transfer is not itself the shield.
-            let _ = Promise::new(operator).transfer(amount);
-        } else {
-            let _ = Promise::new(payout_account).transfer(amount);
-        }
+    /// Resume a failed payout. A paid claim cannot be paid again.
+    pub fn retry_payout(&mut self, claim_id: U64) {
+        let claim_id = claim_id.0;
+        let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
+        assert_eq!(
+            record.payout_status, STATUS_FAILED,
+            "only a failed payout can be retried"
+        );
+        assert!(!record.claimed, "already claimed");
+        assert!(!record.refunded, "already refunded");
+        record.payout_attempt = record.payout_attempt.saturating_add(1);
+        record.payout_status = STATUS_PAYING.to_string();
+        self.start_payout(claim_id, &mut record);
+        self.claims.insert(claim_id, record);
+    }
+
+    /// Send a failed payout to the bound recipient as a public balance.
+    pub fn recover_to_recipient(&mut self, claim_id: U64) {
+        let claim_id = claim_id.0;
+        let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
+        assert_eq!(
+            record.payout_status, STATUS_FAILED,
+            "only a failed payout can be recovered"
+        );
+        let recipient = record
+            .payout_account
+            .clone()
+            .expect("payout account missing");
+        record.payout_status = STATUS_RECOVERING.to_string();
+        record.payout_attempt = record.payout_attempt.saturating_add(1);
+        self.release_value(claim_id, &mut record, recipient, false);
+        self.claims.insert(claim_id, record);
+    }
+
+    /// Return a failed payout to the sender.
+    pub fn refund_failed_payout(&mut self, claim_id: U64) {
+        let claim_id = claim_id.0;
+        let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
+        assert_eq!(
+            env::predecessor_account_id(),
+            record.sender,
+            "only sender can refund"
+        );
+        assert_eq!(
+            record.payout_status, STATUS_FAILED,
+            "only a failed payout can be refunded this way"
+        );
+        record.payout_status = STATUS_REFUNDING.to_string();
+        record.payout_attempt = record.payout_attempt.saturating_add(1);
+        let sender = record.sender.clone();
+        self.release_value(claim_id, &mut record, sender, true);
+        self.claims.insert(claim_id, record);
     }
 
     pub fn refund(&mut self, claim_id: U64) {
@@ -355,6 +551,7 @@ impl Postseal {
             record.sender,
             "only sender can refund"
         );
+        assert_eq!(record.payout_status, STATUS_OPEN, "claim is not open");
         assert!(!record.claimed, "already claimed");
         assert!(!record.refunded, "already refunded");
         assert!(
@@ -362,6 +559,7 @@ impl Postseal {
             "claim has not expired"
         );
         record.refunded = true;
+        record.payout_status = STATUS_REFUNDED.to_string();
         self.claims.insert(claim_id, record.clone());
         emit_event(
             "claim_refunded",
@@ -387,6 +585,468 @@ impl Postseal {
         public_inputs: Vec<String>,
     ) -> bool {
         verify_groth16(&vk, &proof, &public_inputs)
+    }
+
+    #[private]
+    pub fn on_prepared(&mut self) {
+        if promise_ok() {
+            self.wrap_registered = true;
+        }
+    }
+
+    #[private]
+    pub fn on_wrapped(&mut self, claim_id: u64, attempt: u64) {
+        let Some(mut record) = self.active_attempt(claim_id, attempt, STATUS_PAYING) else {
+            return;
+        };
+        if promise_ok() {
+            record.payout_step = STEP_DEPOSIT.to_string();
+            self.start_deposit(claim_id, &record);
+        } else {
+            self.fail_payout(claim_id, &mut record, "wrap");
+        }
+        self.claims.insert(claim_id, record);
+    }
+
+    #[private]
+    pub fn on_deposited(&mut self, claim_id: u64, attempt: u64) {
+        let Some(mut record) = self.active_attempt(claim_id, attempt, STATUS_PAYING) else {
+            return;
+        };
+        if promise_ok() && deposit_fully_used() {
+            record.payout_step = STEP_SHIELD.to_string();
+            self.start_shield(claim_id, &record);
+        } else {
+            record.payout_step = STEP_DEPOSIT.to_string();
+            self.fail_payout(claim_id, &mut record, "deposit");
+        }
+        self.claims.insert(claim_id, record);
+    }
+
+    #[private]
+    pub fn on_shielded(&mut self, claim_id: u64, attempt: u64) {
+        let Some(mut record) = self.active_attempt(claim_id, attempt, STATUS_PAYING) else {
+            return;
+        };
+        if promise_ok() {
+            self.mark_paid(claim_id, &mut record);
+        } else {
+            record.payout_step = STEP_SHIELD.to_string();
+            self.fail_payout(claim_id, &mut record, "shield");
+        }
+        self.claims.insert(claim_id, record);
+    }
+
+    #[private]
+    pub fn on_mock_shielded(&mut self, claim_id: u64, attempt: u64) {
+        self.on_shielded(claim_id, attempt);
+    }
+
+    #[private]
+    pub fn on_public_paid(&mut self, claim_id: u64, attempt: u64) {
+        let Some(mut record) = self.active_attempt(claim_id, attempt, STATUS_PAYING) else {
+            return;
+        };
+        if promise_ok() {
+            self.mark_paid(claim_id, &mut record);
+        } else {
+            record.payout_step = STEP_PUBLIC.to_string();
+            self.fail_payout(claim_id, &mut record, "public");
+        }
+        self.claims.insert(claim_id, record);
+    }
+
+    #[private]
+    pub fn on_withdrawn_from_intents(&mut self, claim_id: u64, attempt: u64, refund: bool) {
+        let status = if refund {
+            STATUS_REFUNDING
+        } else {
+            STATUS_RECOVERING
+        };
+        let Some(mut record) = self.active_attempt(claim_id, attempt, status) else {
+            return;
+        };
+        if promise_ok() {
+            record.payout_step = STEP_UNWRAP.to_string();
+            self.start_unwrap(claim_id, &record, refund);
+        } else {
+            self.restore_failed(claim_id, &mut record);
+        }
+        self.claims.insert(claim_id, record);
+    }
+
+    #[private]
+    pub fn on_unwrapped(&mut self, claim_id: u64, attempt: u64, refund: bool) {
+        let status = if refund {
+            STATUS_REFUNDING
+        } else {
+            STATUS_RECOVERING
+        };
+        let Some(mut record) = self.active_attempt(claim_id, attempt, status) else {
+            return;
+        };
+        if promise_ok() {
+            let recipient = if refund {
+                record.sender.clone()
+            } else {
+                record
+                    .payout_account
+                    .clone()
+                    .expect("payout account missing")
+            };
+            self.finish_native_release(claim_id, &mut record, recipient, refund);
+        } else {
+            self.restore_failed(claim_id, &mut record);
+        }
+        self.claims.insert(claim_id, record);
+    }
+
+    #[private]
+    pub fn on_released(&mut self, claim_id: u64, attempt: u64, refund: bool) {
+        let status = if refund {
+            STATUS_REFUNDING
+        } else {
+            STATUS_RECOVERING
+        };
+        let Some(mut record) = self.active_attempt(claim_id, attempt, status) else {
+            return;
+        };
+        if promise_ok() {
+            if refund {
+                record.refunded = true;
+                record.payout_status = STATUS_REFUNDED.to_string();
+                emit_event(
+                    "claim_refunded",
+                    serde_json::json!({
+                        "claim_id": claim_id.to_string(),
+                        "sender": record.sender,
+                        "amount": record.amount.0.to_string(),
+                    }),
+                );
+            } else {
+                record.claimed = true;
+                record.payout_status = STATUS_RECOVERED.to_string();
+                emit_event(
+                    "claim_recovered",
+                    serde_json::json!({
+                        "claim_id": claim_id.to_string(),
+                        "payout_account": record.payout_account,
+                        "amount": record.amount.0.to_string(),
+                    }),
+                );
+            }
+        } else {
+            self.restore_failed(claim_id, &mut record);
+        }
+        self.claims.insert(claim_id, record);
+    }
+}
+
+impl Postseal {
+    fn start_payout(&self, claim_id: u64, record: &mut Claim) {
+        let amount = NearToken::from_yoctonear(record.amount.0);
+        let payout_account = record
+            .payout_account
+            .clone()
+            .expect("payout account missing");
+        if self.payout_route == PAYOUT_MOCK {
+            record.payout_step = STEP_MOCK.to_string();
+            let mock = self
+                .mock_intents
+                .clone()
+                .expect("mock-shield requires mock_intents");
+            let _ = Promise::new(mock)
+                .function_call_weight(
+                    "shield".to_string(),
+                    serde_json::json!({
+                        "recipient_id": payout_account,
+                        "memo": payout_account,
+                    })
+                    .to_string()
+                    .into_bytes(),
+                    amount,
+                    SHIELD_GAS,
+                    GasWeight(1),
+                )
+                .then(self_callback(
+                    "on_mock_shielded",
+                    serde_json::json!({
+                        "claim_id": claim_id,
+                        "attempt": record.payout_attempt,
+                    }),
+                ));
+        } else if self.payout_route == PAYOUT_CONFIDENTIAL {
+            if record.payout_step == STEP_SHIELD {
+                self.start_shield(claim_id, record);
+            } else if record.payout_step == STEP_DEPOSIT {
+                self.start_deposit(claim_id, record);
+            } else {
+                record.payout_step = STEP_WRAP.to_string();
+                self.start_wrap(claim_id, record);
+            }
+        } else {
+            record.payout_step = STEP_PUBLIC.to_string();
+            let _ = Promise::new(payout_account)
+                .transfer(amount)
+                .then(self_callback(
+                    "on_public_paid",
+                    serde_json::json!({
+                        "claim_id": claim_id,
+                        "attempt": record.payout_attempt,
+                    }),
+                ));
+        }
+    }
+
+    fn start_wrap(&self, claim_id: u64, record: &Claim) {
+        let _ = Promise::new(self.wrap_id.clone())
+            .function_call_weight(
+                "near_deposit".to_string(),
+                b"{}".to_vec(),
+                NearToken::from_yoctonear(record.amount.0),
+                WRAP_GAS,
+                GasWeight(1),
+            )
+            .then(self_callback(
+                "on_wrapped",
+                serde_json::json!({
+                    "claim_id": claim_id,
+                    "attempt": record.payout_attempt,
+                }),
+            ));
+    }
+
+    fn start_deposit(&self, claim_id: u64, record: &Claim) {
+        let _ = Promise::new(self.wrap_id.clone())
+            .function_call_weight(
+                "ft_transfer_call".to_string(),
+                serde_json::json!({
+                    "receiver_id": self.intents_id,
+                    "amount": record.amount.0.to_string(),
+                    "msg": "",
+                })
+                .to_string()
+                .into_bytes(),
+                YOCTO,
+                DEPOSIT_GAS,
+                GasWeight(1),
+            )
+            .then(self_callback(
+                "on_deposited",
+                serde_json::json!({
+                    "claim_id": claim_id,
+                    "attempt": record.payout_attempt,
+                }),
+            ));
+    }
+
+    fn start_shield(&self, claim_id: u64, record: &Claim) {
+        let payout_account = record
+            .payout_account
+            .clone()
+            .expect("payout account missing");
+        let token_id = format!("nep141:{}", self.wrap_id);
+        let _ = Promise::new(self.intents_id.clone())
+            .function_call_weight(
+                "mt_transfer".to_string(),
+                serde_json::json!({
+                    "receiver_id": TREASURY,
+                    "token_id": token_id,
+                    "amount": record.amount.0.to_string(),
+                    "memo": payout_account,
+                })
+                .to_string()
+                .into_bytes(),
+                YOCTO,
+                SHIELD_GAS,
+                GasWeight(1),
+            )
+            .then(self_callback(
+                "on_shielded",
+                serde_json::json!({
+                    "claim_id": claim_id,
+                    "attempt": record.payout_attempt,
+                }),
+            ));
+    }
+
+    fn release_value(&self, claim_id: u64, record: &mut Claim, recipient: AccountId, refund: bool) {
+        if self.payout_route != PAYOUT_CONFIDENTIAL {
+            self.finish_native_release(claim_id, record, recipient, refund);
+            return;
+        }
+        if record.payout_step == STEP_SHIELD && !refund {
+            // Public recovery credits the bound payout account on the intents ledger.
+            self.finish_native_release(claim_id, record, recipient, refund);
+        } else if record.payout_step == STEP_SHIELD || record.payout_step == STEP_WITHDRAW {
+            record.payout_step = STEP_WITHDRAW.to_string();
+            let token = self.wrap_id.clone();
+            let _ = Promise::new(self.intents_id.clone())
+                .function_call_weight(
+                    "ft_withdraw".to_string(),
+                    serde_json::json!({
+                        "token": token,
+                        "receiver_id": env::current_account_id(),
+                        "amount": record.amount.0.to_string(),
+                    })
+                    .to_string()
+                    .into_bytes(),
+                    YOCTO,
+                    WITHDRAW_GAS,
+                    GasWeight(1),
+                )
+                .then(self_callback(
+                    "on_withdrawn_from_intents",
+                    serde_json::json!({
+                        "claim_id": claim_id,
+                        "attempt": record.payout_attempt,
+                        "refund": refund,
+                    }),
+                ));
+        } else if record.payout_step == STEP_DEPOSIT || record.payout_step == STEP_UNWRAP {
+            record.payout_step = STEP_UNWRAP.to_string();
+            self.start_unwrap(claim_id, record, refund);
+        } else {
+            self.finish_native_release(claim_id, record, recipient, refund);
+        }
+    }
+
+    fn start_unwrap(&self, claim_id: u64, record: &Claim, refund: bool) {
+        let _ = Promise::new(self.wrap_id.clone())
+                .function_call_weight(
+                "near_withdraw".to_string(),
+                serde_json::json!({ "amount": record.amount.0.to_string() })
+                    .to_string()
+                    .into_bytes(),
+                YOCTO,
+                WITHDRAW_GAS,
+                GasWeight(1),
+            )
+            .then(self_callback(
+                "on_unwrapped",
+                serde_json::json!({
+                    "claim_id": claim_id,
+                    "attempt": record.payout_attempt,
+                    "refund": refund,
+                }),
+            ));
+    }
+
+    fn finish_native_release(
+        &self,
+        claim_id: u64,
+        record: &mut Claim,
+        recipient: AccountId,
+        refund: bool,
+    ) {
+        if !refund && self.payout_route == PAYOUT_CONFIDENTIAL && record.payout_step == STEP_SHIELD {
+            let token_id = format!("nep141:{}", self.wrap_id);
+            let _ = Promise::new(self.intents_id.clone())
+                .function_call_weight(
+                    "mt_transfer".to_string(),
+                    serde_json::json!({
+                        "receiver_id": recipient,
+                        "token_id": token_id,
+                        "amount": record.amount.0.to_string(),
+                        "memo": "postseal public recovery",
+                    })
+                    .to_string()
+                    .into_bytes(),
+                    YOCTO,
+                    SHIELD_GAS,
+                    GasWeight(1),
+                )
+                .then(self_callback(
+                    "on_released",
+                    serde_json::json!({
+                        "claim_id": claim_id,
+                        "attempt": record.payout_attempt,
+                        "refund": refund,
+                    }),
+                ));
+            return;
+        }
+        let _ = Promise::new(recipient)
+            .transfer(NearToken::from_yoctonear(record.amount.0))
+            .then(self_callback(
+                "on_released",
+                serde_json::json!({
+                    "claim_id": claim_id,
+                    "attempt": record.payout_attempt,
+                    "refund": refund,
+                }),
+            ));
+    }
+
+    fn active_attempt(&self, claim_id: u64, attempt: u64, status: &str) -> Option<Claim> {
+        let record = self.claims.get(&claim_id).cloned()?;
+        if record.payout_attempt != attempt || record.payout_status != status {
+            return None;
+        }
+        Some(record)
+    }
+
+    fn fail_payout(&self, claim_id: u64, record: &mut Claim, step: &str) {
+        record.payout_status = STATUS_FAILED.to_string();
+        emit_event(
+            "payout_failed",
+            serde_json::json!({
+                "claim_id": claim_id.to_string(),
+                "step": step,
+                "amount": record.amount.0.to_string(),
+            }),
+        );
+    }
+
+    fn restore_failed(&self, claim_id: u64, record: &mut Claim) {
+        record.payout_status = STATUS_FAILED.to_string();
+        emit_event(
+            "payout_failed",
+            serde_json::json!({
+                "claim_id": claim_id.to_string(),
+                "step": record.payout_step,
+                "amount": record.amount.0.to_string(),
+            }),
+        );
+    }
+
+    fn mark_paid(&self, claim_id: u64, record: &mut Claim) {
+        record.claimed = true;
+        record.payout_status = STATUS_PAID.to_string();
+        emit_event(
+            "claim_paid",
+            serde_json::json!({
+                "claim_id": claim_id.to_string(),
+                "payout_account": record.payout_account,
+                "amount": record.amount.0.to_string(),
+            }),
+        );
+    }
+}
+
+fn self_callback(method: &str, args: serde_json::Value) -> Promise {
+    // Forward unused gas so a callback can schedule the next payout step.
+    Promise::new(env::current_account_id()).function_call_weight(
+        method.to_string(),
+        args.to_string().into_bytes(),
+        NearToken::from_yoctonear(0),
+        CALLBACK_GAS,
+        GasWeight(1),
+    )
+}
+
+fn promise_ok() -> bool {
+    env::promise_result_checked(0, 128).is_ok()
+}
+
+fn deposit_fully_used() -> bool {
+    match env::promise_result_checked(0, 128) {
+        Ok(value) => {
+            let text = String::from_utf8_lossy(&value);
+            let trimmed = text.trim().trim_matches('"');
+            trimmed == "0"
+        }
+        Err(_) => false,
     }
 }
 
@@ -459,6 +1119,13 @@ fn assert_modulus_hex(modulus: &str) {
         modulus.bytes().all(|b| b.is_ascii_hexdigit()),
         "RSA modulus must be hex"
     );
+}
+
+fn assert_moduli(moduli_hex: &[String]) {
+    assert!(!moduli_hex.is_empty(), "at least one RSA modulus required");
+    for modulus in moduli_hex {
+        assert_modulus_hex(modulus);
+    }
 }
 
 fn modulus_hex_from_limbs(limbs: &[String]) -> String {

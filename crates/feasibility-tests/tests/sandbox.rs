@@ -157,6 +157,14 @@ async fn sandbox_google_claim_refund_and_negative_paths() -> anyhow::Result<()> 
     claim_outcome.into_result()?;
     println!("CLAIM_GAS_BURNT={}", gas.as_gas());
 
+    let paid: serde_json::Value = escrow
+        .view(escrow.id(), "get_claim")
+        .args_json(json!({ "claim_id": claim_id.to_string() }))
+        .await?
+        .json()?;
+    assert_eq!(paid["claimed"], true);
+    assert_eq!(paid["payout_status"], "paid");
+
     let shielded: NearToken = mock
         .view(mock.id(), "simulated_confidential_balance_of")
         .args_json(json!({ "account_id": PAYOUT }))

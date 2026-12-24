@@ -75,7 +75,7 @@ async fn production_wasm_rejects_synthetic_registry_and_mock_intents() -> anyhow
         "production wasm must reject mock intents"
     );
 
-    let missing_operator = escrow
+    let with_operator = escrow
         .call(escrow.id(), "new")
         .args_json(json!({
             "owner": root.id(),
@@ -86,13 +86,13 @@ async fn production_wasm_rejects_synthetic_registry_and_mock_intents() -> anyhow
             "registry_kind": "google",
             "moduli_hex": ["11".repeat(256)],
             "payout_route": "confidential-intents",
-            "payout_operator": null,
+            "payout_operator": root.id(),
         }))
         .transact()
         .await?;
     assert!(
-        missing_operator.is_failure(),
-        "production wasm must reject a missing payout operator"
+        with_operator.is_failure(),
+        "production wasm must reject a payout operator"
     );
 
     let public_route = escrow
@@ -126,7 +126,7 @@ async fn production_wasm_rejects_synthetic_registry_and_mock_intents() -> anyhow
             "registry_kind": "google",
             "moduli_hex": ["11".repeat(256)],
             "payout_route": "confidential-intents",
-            "payout_operator": root.id(),
+            "payout_operator": null,
         }))
         .transact()
         .await?
@@ -146,5 +146,12 @@ async fn production_wasm_rejects_synthetic_registry_and_mock_intents() -> anyhow
     assert_eq!(key_admin, root.id().to_string());
     let owner: String = escrow.view(escrow.id(), "owner").await?.json()?;
     assert_eq!(owner, root.id().to_string());
+    let operator: Option<String> = escrow.view(escrow.id(), "payout_operator").await?.json()?;
+    assert_eq!(operator, None);
+    let locked: bool = escrow
+        .view(escrow.id(), "verifying_key_locked")
+        .await?
+        .json()?;
+    assert_eq!(locked, true);
     Ok(())
 }

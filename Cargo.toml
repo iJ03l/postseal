@@ -3,6 +3,7 @@ resolver = "2"
 members = [
   "contracts/postseal",
   "contracts/mock-intents",
+  "contracts/mock-wrap",
   "crates/postseal-zk",
   "crates/feasibility-tests",
 ]
