@@ -142,5 +142,9 @@ async fn production_wasm_rejects_synthetic_registry_and_mock_intents() -> anyhow
         .await?
         .json()?;
     assert_eq!(route, "confidential-intents");
+    let key_admin: String = escrow.view(escrow.id(), "key_admin").await?.json()?;
+    assert_eq!(key_admin, root.id().to_string());
+    let owner: String = escrow.view(escrow.id(), "owner").await?.json()?;
+    assert_eq!(owner, root.id().to_string());
     Ok(())
 }

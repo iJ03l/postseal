@@ -198,6 +198,14 @@ impl Postseal {
         self.registry_kind.clone()
     }
 
+    pub fn key_admin(&self) -> AccountId {
+        self.key_admin.clone()
+    }
+
+    pub fn owner(&self) -> AccountId {
+        self.owner.clone()
+    }
+
     pub fn audience(&self) -> String {
         self.audience.clone()
     }
