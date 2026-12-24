@@ -386,11 +386,12 @@ export async function runE2e(options) {
     "public inputs do not match this claim",
   );
 
+  const expiredExpiry = (BigInt((await provider.viewBlock({ finality: "final" })).header.timestamp) + 1_800_000_000_000n).toString();
   const expiredCreated = await call(
     sender.account,
     escrow.accountId,
     "create_claim",
-    { commitment_hex: commitmentHex(salt, email), expiry_ns: wrongAccountExpiry, audience },
+    { commitment_hex: commitmentHex(salt, email), expiry_ns: expiredExpiry, audience },
     "30",
     nearToYocto("0.1"),
   );
