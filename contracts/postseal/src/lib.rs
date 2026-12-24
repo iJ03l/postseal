@@ -3,7 +3,7 @@
 //! `claim` verifies the Google-style claim proof. The proof must cover the
 //! RSA signature, issuer, audience, expiry, email_verified, salted email
 //! commitment, and payout nonce. The contract also checks that the public RSA
-//! modulus is in the key snapshot stored on that payment, and that the public
+//! modulus is currently claimable, including a grace window after rotation, and that the public
 //! audience hash matches the audience stored on that claim when the payment
 //! was created. The deployment audience is the default shared claim audience.
 //! A sender MAY pin a different audience on one payment.
@@ -19,8 +19,17 @@
 //! that public balance later with their own signature.
 
 mod groth16;
+mod quote;
 
 use groth16::{verify_groth16, ProofJson, VerifyingKeyJson};
+use quote::{google_update_report_data, verify_tdx_quote, CollateralInput};
+
+#[cfg(target_arch = "wasm32")]
+fn randomness_unsupported(_buf: &mut [u8]) -> Result<(), getrandom::Error> {
+    Err(getrandom::Error::UNSUPPORTED)
+}
+#[cfg(target_arch = "wasm32")]
+getrandom::register_custom_getrandom!(randomness_unsupported);
 use near_sdk::json_types::{U128, U64};
 use near_sdk::store::LookupMap;
 use near_sdk::{env, near, AccountId, Gas, GasWeight, NearToken, PanicOnDefault, Promise};
@@ -117,6 +126,9 @@ pub struct Postseal {
     retired_moduli: Vec<RetiredModulus>,
     key_grace_ns: u64,
     recipient_recovery_ns: u64,
+    expected_mr_td: String,
+    expected_rtmrs: Vec<String>,
+    key_update_nonce: u64,
 }
 
 #[near]
@@ -137,6 +149,8 @@ impl Postseal {
         key_delay_ns: Option<U64>,
         key_grace_ns: Option<U64>,
         recipient_recovery_ns: Option<U64>,
+        expected_mr_td: Option<String>,
+        expected_rtmrs: Option<Vec<String>>,
     ) -> Self {
         assert!(
             registry_kind == REGISTRY_GOOGLE || registry_kind == REGISTRY_SYNTHETIC,
@@ -254,6 +268,9 @@ impl Postseal {
             retired_moduli: Vec::new(),
             key_grace_ns,
             recipient_recovery_ns,
+            expected_mr_td: expected_mr_td.unwrap_or_default(),
+            expected_rtmrs: expected_rtmrs.unwrap_or_default(),
+            key_update_nonce: 0,
         }
     }
 
@@ -283,6 +300,86 @@ impl Postseal {
             serde_json::json!({
                 "activate_ns": self.pending_activate_ns.to_string(),
                 "moduli_hex": self.pending_moduli,
+            }),
+        );
+    }
+
+    /// Pin the published image measurements once. Later Google key updates must
+    /// come from a TDX quote of this image. The measurements cannot be changed
+    /// after they are pinned.
+    pub fn pin_image_measurements(&mut self, mr_td_hex: String, rtmr_hex: Vec<String>) {
+        assert_eq!(
+            env::predecessor_account_id(),
+            self.owner,
+            "only owner"
+        );
+        assert!(
+            self.expected_mr_td.is_empty() && self.expected_rtmrs.is_empty(),
+            "image measurements are already pinned"
+        );
+        assert_measurement_hex(&mr_td_hex);
+        assert_eq!(rtmr_hex.len(), 4, "four RTMR values required");
+        for item in &rtmr_hex {
+            assert_measurement_hex(item);
+        }
+        self.expected_mr_td = mr_td_hex;
+        self.expected_rtmrs = rtmr_hex;
+    }
+
+    /// Propose Google moduli from a TDX quote of the pinned image.
+    /// The quote must bind the contract account, the update nonce, and the
+    /// new moduli. Production accepts only an UpToDate quote. The contract
+    /// cannot see the enclave HTTPS fetch. It trusts the pinned image to
+    /// fetch Google's keys itself.
+    pub fn propose_google_moduli_from_quote(
+        &mut self,
+        quote: Vec<u8>,
+        collateral: CollateralInput,
+        moduli_hex: Vec<String>,
+    ) {
+        assert_eq!(
+            self.registry_kind, REGISTRY_GOOGLE,
+            "google moduli can be set only on a google registry"
+        );
+        assert!(
+            !self.expected_mr_td.is_empty() && self.expected_rtmrs.len() == 4,
+            "image measurements are not pinned"
+        );
+        assert!(self.pending_moduli.is_empty(), "a google key update is already pending");
+        assert_moduli(&moduli_hex);
+        let now = env::block_timestamp() / 1_000_000_000;
+        let measured = verify_tdx_quote(&quote, collateral, now);
+        if !cfg!(feature = "test-fakes") && measured.status != "UpToDate" {
+            env::panic_str("production requires an UpToDate TDX quote");
+        }
+        if hex::encode(measured.mr_td) != self.expected_mr_td {
+            env::panic_str("quote image measurement does not match the pinned image");
+        }
+        for (index, rtmr) in measured.rtmrs.iter().enumerate() {
+            if hex::encode(rtmr) != self.expected_rtmrs[index] {
+                env::panic_str("quote RTMR does not match the pinned image");
+            }
+        }
+        let expected = google_update_report_data(
+            env::current_account_id().as_str(),
+            self.key_update_nonce,
+            &moduli_hex,
+        );
+        if measured.report_data[..32] != expected {
+            env::panic_str("quote report data is not bound to this key update");
+        }
+        if measured.report_data[32..].iter().any(|byte| *byte != 0) {
+            env::panic_str("quote report data suffix must be zero");
+        }
+        self.pending_moduli = moduli_hex;
+        self.pending_activate_ns = env::block_timestamp().saturating_add(self.key_delay_ns);
+        self.key_update_nonce = self.key_update_nonce.saturating_add(1);
+        emit_event(
+            "google_moduli_proposed_from_quote",
+            serde_json::json!({
+                "activate_ns": self.pending_activate_ns.to_string(),
+                "moduli_hex": self.pending_moduli,
+                "nonce": self.key_update_nonce.to_string(),
             }),
         );
     }
@@ -388,6 +485,22 @@ impl Postseal {
 
     pub fn key_admin(&self) -> AccountId {
         self.key_admin.clone()
+    }
+
+    pub fn image_measurements_pinned(&self) -> bool {
+        !self.expected_mr_td.is_empty() && self.expected_rtmrs.len() == 4
+    }
+
+    pub fn expected_mr_td(&self) -> String {
+        self.expected_mr_td.clone()
+    }
+
+    pub fn expected_rtmrs(&self) -> Vec<String> {
+        self.expected_rtmrs.clone()
+    }
+
+    pub fn key_update_nonce(&self) -> U64 {
+        U64(self.key_update_nonce)
     }
 
     pub fn owner(&self) -> AccountId {
@@ -1236,6 +1349,14 @@ fn assert_modulus_hex(modulus: &str) {
     assert!(
         modulus.bytes().all(|b| b.is_ascii_hexdigit()),
         "RSA modulus must be hex"
+    );
+}
+
+fn assert_measurement_hex(value: &str) {
+    assert_eq!(value.len(), 96, "measurement must be 48 bytes hex");
+    assert!(
+        value.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "measurement must be hex"
     );
 }
 

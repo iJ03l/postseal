@@ -60,6 +60,10 @@ export async function assertTrustedDeployment(options: {
   if (locked !== true) {
     throw new PostsealError("untrusted_deployment", "The verifying key is not locked.");
   }
+  const pinned = await viewFunction<boolean>(options.rpcUrl, options.contractId, "image_measurements_pinned", {});
+  if (pinned !== true) {
+    throw new PostsealError("untrusted_deployment", "The contract image measurements are not pinned.");
+  }
   const vk = await viewFunction<unknown>(options.rpcUrl, options.contractId, "verifying_key", {});
   if (JSON.stringify(vk) !== JSON.stringify(expected.verifyingKey)) {
     throw new PostsealError("untrusted_deployment", "The verifying key differs from the published key.");

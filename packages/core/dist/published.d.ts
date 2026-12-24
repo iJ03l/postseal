@@ -1,4 +1,4 @@
-export declare const PUBLISHED_CODE_SHA256 = "7ad1eecd051bd1670c3a32b19b483ebd0baa3779a5acbc06a1eae98cc897fa69";
+export declare const PUBLISHED_CODE_SHA256 = "63ef3e4ebda03a2ae8ad2d043c724a526a9de6934bb4c14d9cf9bf8e72a44351";
 export declare const PUBLISHED_VERIFYING_KEY: {
     alfa1: {
         x: string;
