@@ -15,6 +15,7 @@ This project is unaudited.
 | @zk-email/jwt-tx-builder-circuits | 0.1.0 | MIT | Circom JWT helpers used by the claim circuit. |
 | near-api-js | 7.5.3 | MIT AND Apache-2.0 | Server and test scripts. Not a dependency of `@postseal/core`. |
 | @msgpack/msgpack | 3.1.2 | ISC | dstack client in the prover. |
+| @phala/dcap-qvl | 0.7.5 | Apache-2.0 | Quote signature check in `@postseal/core`. |
 | typescript | 5.9.3 | Apache-2.0 | SDK build only. |
 | react | 18.3.1 | MIT | Peer of `@postseal/react`. |
 

@@ -36,7 +36,7 @@
     },
     {
       "path": "web/claim.js",
-      "sha256": "962c4634a9fb030f06e5926e5930b9881d3556ca802d0ba78ea8b387c109bf8a"
+      "sha256": "47c791453c8ce78a3af01de2eb21f68e7190c6ec51efc82689ebd4055c3a995e"
     },
     {
       "path": "web/allowed-measurements.json",

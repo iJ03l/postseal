@@ -4,6 +4,8 @@ Pay someone's email privately, even if they don't have a wallet yet.
 
 This repository is unaudited. Do not use it with other people's money.
 
+postseal is an SDK plus a sealed-server image. Integrators run that server themselves. This project hosts nothing. Each integrator supplies a TEE, a Google client ID, and a NEAR Intents key through config. There is no default host.
+
 ## Shortest integration
 
 This snippet is copied from `packages/react/test/integration.test.mjs`, which passes. It is 11 lines.
@@ -25,13 +27,34 @@ function PayForm() {
 
 The email is committed locally. The plain email is not sent to the settlement contract.
 
+A claim also needs the integrator's prover URL, pinned measurements, and a signer. The client verifies the quote, the measurements, and the encryption-key binding before it sends a Google token.
+
 ## How it works
 
 A sender locks funds on NEAR against a salted commitment of the recipient email. The recipient signs in with Google and proves control of that email without putting the email on chain. The claim is bound to one payout destination. If nobody claims before expiry, the sender can refund.
 
-The intended payout route is NEAR Intents Confidential Intents. This repository is a feasibility module, not the full app.
+Each integrator deploys its own contract. The accepted Google client ID is stored on the payment when it is created. The integrator's `key_admin` updates Google keys. See [docs/CONTRACT.md](docs/CONTRACT.md).
 
-Google is the only sign-in method in scope. The verifier boundary is `ClaimProofVerifier`, so another proof type can be added later. No other proof type is built here.
+The intended payout route is NEAR Intents Confidential Intents.
+
+Google is the only sign-in method in scope. The only shipped TEE adapter is Intel TDX through dstack. See [docs/TEE.md](docs/TEE.md).
+
+## What an integrator provides
+
+The full list is in [docs/INTEGRATOR.md](docs/INTEGRATOR.md):
+
+1. An Intel TDX machine running dstack, on Phala Cloud or self-hosted.
+2. A Google OAuth client ID and the claim page origin.
+3. A NEAR account that deploys the integrator's own contract and remains `key_admin`.
+4. Current Google RSA moduli.
+5. A Groth16 verifying key from a real ceremony.
+6. A payout operator account.
+7. `ONE_CLICK_API_KEY` for private quotes.
+8. An RPC URL.
+9. CORS origins for the claim page.
+10. A container registry and HTTPS URLs for the proving files.
+11. Pinned TDX measurements from the integrator's first real boot.
+12. A PCCS URL if Intel PCS is not used.
 
 ## Status
 
@@ -43,10 +66,11 @@ Each row is marked real, tested with synthetic data, or not run yet.
 | Audience fixed at payment creation | Tested with synthetic data in the local sandbox |
 | Production contract rejects synthetic registry, mock intents, and missing payout operator | Tested in the local sandbox with the production wasm |
 | Production prover and claim page refuse simulator, synthetic keys, and missing payout settings | Tested locally. The production services were not started on TDX. |
+| Client refuses a token unless quote, measurements, and key binding verify | Tested with synthetic quotes. A quote that DCAP cannot verify is refused. |
 | Google live JWKS fetch | Real read of `https://www.googleapis.com/oauth2/v3/certs`. No Google ID token was verified. |
 | Real Google ID token claim | Not run yet |
-| Intel TDX attestation on Phala Cloud | Not run yet |
-| Claim page served from a sealed Phala machine | Not run yet |
+| Intel TDX attestation | Not run yet. Attestation has not yet run on real TDX hardware. |
+| Claim page served from a sealed TDX machine | Not run yet |
 | Confidential Intents payout | Not run yet. `intents.near` is mainnet only. |
 | Earlier testnet escrow claim and refund | Tested with synthetic data. See `docs/SERVER_PROVER.md`. |
 | SDK local commitment, claim link, and webhook helper | Tested locally. Packages are private and unpublished. |
@@ -77,6 +101,18 @@ Rust tests, including the local NEAR sandbox:
 ```
 
 The sandbox tests need the release wasm files built by that script. They use synthetic tokens and local keys only. `target/`, `node_modules/`, proving keys, powers of tau files, and other build outputs are not stored in git.
+
+SDK, server, and CLI tests:
+
+```bash
+npm test --prefix packages/core
+npm test --prefix packages/react
+npm test --prefix packages/webhooks
+npm test --prefix packages/server
+npm test --prefix packages/cli
+node tests/production_fail_closed.mjs
+node conformance/run.mjs
+```
 
 Noir JWT proof, if `nargo` 1.0.0-beta.11 and `bb` 0.87.0 are installed:
 
@@ -116,4 +152,4 @@ PROOF_LABEL='SYNTHETIC Groth16 claim proof. Not produced from a Google token.' \
 
 The local setup above is a feasibility setup, not a production ceremony. The committed fixtures are labelled synthetic proofs and verification keys. They are not proving keys.
 
-Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md). The earlier server prover notes are in [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md). The open specification is in [spec/](spec/). The Phala runbook is in [docs/PHALA_DEPLOY.md](docs/PHALA_DEPLOY.md). The mainnet payout runbook is in [docs/MAINNET_RUNBOOK.md](docs/MAINNET_RUNBOOK.md).
+Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md). The earlier server prover notes are in [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md). The open specification is in [spec/](spec/). The integrator quickstart is in [docs/QUICKSTART.md](docs/QUICKSTART.md). The Phala example is in [docs/PHALA_DEPLOY.md](docs/PHALA_DEPLOY.md). The mainnet payout runbook is in [docs/MAINNET_RUNBOOK.md](docs/MAINNET_RUNBOOK.md).

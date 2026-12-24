@@ -1,5 +1,5 @@
 #!/bin/sh
-# Delete the Phala CVM so storage billing stops.
+# Integrator example: delete the Phala CVM so storage billing stops.
 # This script never prints PHALA_CLOUD_API_KEY.
 set -eu
 

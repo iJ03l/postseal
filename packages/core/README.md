@@ -4,6 +4,8 @@ Unaudited 0.1 draft. This package commits to an email locally, builds a claim li
 
 The plain email is not sent to the settlement contract. GPL proving tools are not dependencies of this package.
 
+A claim needs the integrator's prover URL and pinned measurements. The client verifies the dstack TDX quote before it sends a Google token. There is no default prover host.
+
 ```ts
 import { createPostseal, TEST_SHARED_AUDIENCE } from "@postseal/core";
 

@@ -2,8 +2,8 @@
 # Pin the prover image by digest after a reproducible build.
 # The 972 MiB proving key is not in this file. The VM fetches it at boot
 # and checks the SHA-256 in the proving manifest.
-# Do not deploy from this repository until the owner supplies PHALA_CLOUD_API_KEY
-# and confirms the spend.
+# This file is an integrator example. This project does not deploy it.
+# Deploy only after the integrator supplies PHALA_CLOUD_API_KEY and confirms the spend.
 services:
   prover:
     image: postseal-prover@sha256:replace-after-reproducible-build

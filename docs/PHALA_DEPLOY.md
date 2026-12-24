@@ -1,8 +1,8 @@
-# Phala Cloud first real run
+# Phala Cloud tdx.large example for integrators
 
-Status: not run yet. This machine was not rented. No Phala API key was used.
+Status: not run yet. This is an example for an integrator who chooses Phala Cloud. This project does not rent or deploy that machine. No Phala API key was used.
 
-The first real attested run uses Phala Cloud `tdx.large`: 4 vCPU, 8 GB memory. The smallest disk is 20 GB. Prices read on 2026-12-24 from https://cloud.phala.com/about/pricing and https://phala.com/pricing:
+The example size is Phala Cloud `tdx.large`: 4 vCPU, 8 GB memory. The smallest disk is 20 GB. Prices read on 2026-12-24 from https://cloud.phala.com/about/pricing and https://phala.com/pricing:
 
 | Item | Price |
 | --- | --- |
@@ -12,19 +12,21 @@ The first real attested run uses Phala Cloud `tdx.large`: 4 vCPU, 8 GB memory. T
 
 Stopping the machine stops compute billing. Storage billing continues until the machine is deleted.
 
-## What must be ready before deploy
+A self-hosted dstack machine is also in scope for the shipped adapter. This page only shows the Phala example.
+
+## What the integrator must have ready
 
 1. A reproducible prover image, pinned by digest in `deploy/phala-compose.yaml`.
 2. A proving manifest with real URLs and SHA-256 values for `circuit_final.zkey`, the wasm, and the witness files. The zkey measured in this repository's earlier run is 1,018,919,148 bytes, about 972 MiB. It is not stored in git.
-3. `PHALA_CLOUD_API_KEY` in the environment. Do not commit it or print it.
-4. Google OAuth client, contract id, audience, and `PAYOUT_OPERATOR`.
-5. Owner confirmation of the spend.
+3. The integrator's `PHALA_CLOUD_API_KEY` in the environment. Do not commit it or print it.
+4. The integrator's Google OAuth client, contract id, audience, and `PAYOUT_OPERATOR`.
+5. The integrator's confirmation of the spend.
 
 ## How the image and proving key get there
 
-The image is built from `Dockerfile`. The owner pushes that image to a registry the confidential VM can pull, then replaces `sha256:replace-after-reproducible-build` with the pulled digest.
+The image is built from `Dockerfile`. The integrator pushes that image to a registry the confidential VM can pull, then replaces `sha256:replace-after-reproducible-build` with the pulled digest.
 
-The proving key is too large for git. At boot, `docker/entrypoint.sh` runs `scripts/fetch_proving_files.mjs`. That script downloads each manifest file and refuses a checksum mismatch. The owner hosts those files at HTTPS URLs named in the manifest. The VM disk must hold the image layers and the 972 MiB key. 20 GB is the smallest Phala disk and is the size this runbook uses. If the guest cannot store the image plus the key, the next disk size is an owner decision.
+The proving key is too large for git. At boot, `docker/entrypoint.sh` runs `scripts/fetch_proving_files.mjs`. That script downloads each manifest file and refuses a checksum mismatch. The integrator hosts those files at HTTPS URLs named in the manifest. The VM disk must hold the image layers and the 972 MiB key. 20 GB is the smallest Phala disk and is the size this example uses. If the guest cannot store the image plus the key, the next disk size is the integrator's decision.
 
 The claim page is served by the prover process from `web/` inside the sealed machine.
 
@@ -48,12 +50,12 @@ This run did not execute that command.
 ## After boot
 
 1. Fetch a quote from the CVM.
-2. Publish MRTD, RTMR0 to RTMR3, and the compose hash in `web/allowed-measurements.json`.
+2. Publish MRTD, RTMR0 to RTMR3, and the compose hash in the integrator's measurement list.
 3. Recheck with `node scripts/recheck_measurements.mjs`.
 4. Open the claim page from the CVM and confirm it refuses a missing or simulated measurement list.
 5. A real Google sign-in is still not run yet.
 
-Until those measurements are published, the production claim page fails closed.
+Until those measurements are published, production clients fail closed. Attestation has not yet run on real TDX hardware.
 
 ## One teardown command
 
