@@ -32,11 +32,11 @@
     },
     {
       "path": "web/claim.html",
-      "sha256": "b4aee377f0abbf65a772b0973b3a1e5967fe52e94089ed9ae9128b7290cf1226"
+      "sha256": "bf5b168bd0f9bd43fafcd18d551b7b526f01a740f9cafd624ca0579455bd5cad"
     },
     {
       "path": "web/claim.js",
-      "sha256": "81b1a6c1d9de4f59b8304217df62baece81690d17e37dcd73cfd5d4eba9bbb7d"
+      "sha256": "ed2e0ba43354aa73dd015ec6b66f9522e67ca2f19f0ddd31f5692630c48df075"
     },
     {
       "path": "web/allowed-measurements.json",

@@ -160,7 +160,7 @@ const created = await recordCall(
   sender.account.callFunctionRaw({
     contractId: escrow.accountId,
     methodName: "create_claim",
-    args: { commitment_hex: commitment, expiry_ns: expiryNs },
+    args: { commitment_hex: commitment, expiry_ns: expiryNs, audience: AUDIENCE },
     deposit: nearToYocto("0.1"),
     gas: teraToGas("30"),
   }),
@@ -246,7 +246,7 @@ const created2 = await recordCall(
   sender.account.callFunctionRaw({
     contractId: escrow.accountId,
     methodName: "create_claim",
-    args: { commitment_hex: commitment, expiry_ns: shortExpiry },
+    args: { commitment_hex: commitment, expiry_ns: shortExpiry, audience: AUDIENCE },
     deposit: nearToYocto("0.1"),
     gas: teraToGas("30"),
   }),
@@ -327,7 +327,7 @@ const googleCreated = await recordCall(
   googleEscrow.account.callFunctionRaw({
     contractId: googleEscrow.accountId,
     methodName: "create_claim",
-    args: { commitment_hex: commitment, expiry_ns: googleExpiry },
+    args: { commitment_hex: commitment, expiry_ns: googleExpiry, audience: "505758361748-2j8jivi15qv24miqkq59c1gb27mujldc.apps.googleusercontent.com" },
     deposit: nearToYocto("0.1"),
     gas: teraToGas("30"),
   }),

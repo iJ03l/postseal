@@ -1,6 +1,8 @@
 const statusEl = document.getElementById("status");
 const metaEl = document.getElementById("claim-meta");
+const appNameEl = document.getElementById("app-name");
 const payoutEl = document.getElementById("payout");
+const payoutConfirmEl = document.getElementById("payout-confirm");
 const testLabel = document.getElementById("test-label");
 const privacyNote = document.getElementById("privacy-note");
 
@@ -9,7 +11,14 @@ function setStatus(text) {
 }
 
 function query() {
-  return new URLSearchParams(window.location.search);
+  const hash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : "";
+  const fromHash = new URLSearchParams(hash);
+  const fromQuery = new URLSearchParams(window.location.search);
+  return {
+    get(key) {
+      return fromHash.get(key) || fromQuery.get(key);
+    },
+  };
 }
 
 function hex(bytes) {
@@ -193,6 +202,8 @@ async function main() {
   const claimId = params.get("claim_id");
   const salt = params.get("salt");
   const commitment = params.get("commitment");
+  const appName = (params.get("app") || "postseal claim").slice(0, 80);
+  appNameEl.textContent = `App: ${appName}`;
   if (!claimId || !salt || !commitment) {
     setStatus("This claim link is missing the claim id, salt, or commitment.");
     return;
@@ -212,7 +223,7 @@ async function main() {
 
   const record = await viewClaim(config, claimId);
   const state = claimState(record);
-  metaEl.textContent = `Claim ${claimId} on ${config.nearNetwork}.`;
+  metaEl.textContent = `Claim ${claimId} on ${config.nearNetwork}. Audience ${record.audience || config.googleClientId}.`;
   if (state === "refunded") {
     setStatus("Refunded. This claim was returned to the sender.");
     return;
@@ -242,6 +253,7 @@ async function main() {
       setStatus("Enter a valid payout account before signing in.");
       return;
     }
+    payoutConfirmEl.textContent = `App ${appName} will pay ${payout}. Sign in only if both are correct.`;
     const nonce = await payoutNonce(claimId, payout);
     setStatus("Signing in.");
     if (!window.google || !google.accounts || !google.accounts.id) {

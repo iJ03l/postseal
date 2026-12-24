@@ -20,9 +20,10 @@
   <p id="test-label">TEST MODE. This page is using the dstack simulator. This is not a real sealed hardware run.</p>
   <p class="note" id="privacy-note">Before you sign in: the claim service briefly sees your Google email to make the proof. It does not store the email or the ID token. The payment is not fully invisible. The claim id, payout account, amount, and time are public on NEAR.</p>
   <p id="claim-meta">Loading claim.</p>
+  <p id="app-name">App: postseal claim</p>
   <label for="payout">Payout account</label>
   <input id="payout" name="payout" autocomplete="off" spellcheck="false">
-  <p>The Google sign-in nonce is bound to this payout account. Choose it before you sign in.</p>
+  <p id="payout-confirm">The Google sign-in nonce is bound to this payout account. Check the app name and the payout account before you sign in.</p>
   <div id="google-button"></div>
   <p id="status">Waiting.</p>
   <script type="module" src="./claim.js"></script>

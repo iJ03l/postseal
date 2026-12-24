@@ -133,6 +133,7 @@ async fn sandbox_google_claim_refund_and_negative_paths() -> anyhow::Result<()> 
         .args_json(json!({
             "commitment_hex": commitment_hex,
             "expiry_ns": expiry_ns.to_string(),
+            "audience": AUD,
         }))
         .deposit(NearToken::from_near(2))
         .transact()
@@ -182,6 +183,7 @@ async fn sandbox_google_claim_refund_and_negative_paths() -> anyhow::Result<()> 
         .args_json(json!({
             "commitment_hex": commitment_hex,
             "expiry_ns": expiry2.to_string(),
+            "audience": AUD,
         }))
         .deposit(NearToken::from_near(1))
         .transact()
@@ -229,6 +231,157 @@ async fn sandbox_google_claim_refund_and_negative_paths() -> anyhow::Result<()> 
         .await?
         .json()?;
     assert_eq!(record["refunded"], true);
+    assert_eq!(record["audience"], AUD);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn sandbox_malicious_app_audience_cannot_steal_claim() -> anyhow::Result<()> {
+    // A malicious app that obtains a victim Google token for its own client ID
+    // must not be able to claim a payment that was created for the shared
+    // claim audience. The fixture proof is bound to AUD. The payment below is
+    // created for a different audience, which is the audience a malicious app
+    // would have used if the contract accepted any Google client ID.
+    let fixture = claim_fixture();
+    let public_inputs = fixture["public_inputs"].as_array().expect("public inputs");
+    let modulus_hex = modulus_hex_from_public(public_inputs);
+    let min_exp: u64 = public_inputs[24].as_str().unwrap().parse()?;
+    let malicious_audience = "malicious-app.apps.googleusercontent.com";
+
+    let worker = near_workspaces::sandbox().await?;
+    let now_secs = worker.view_block().await?.timestamp() / 1_000_000_000;
+    assert!(
+        min_exp <= now_secs && now_secs - min_exp <= 900,
+        "claim fixture minExp is outside the contract window; regenerate the synthetic claim proof"
+    );
+
+    let root = worker.root_account()?;
+    let escrow = root
+        .create_subaccount("audattack")
+        .initial_balance(NearToken::from_near(10))
+        .transact()
+        .await?
+        .into_result()?;
+    escrow.deploy(&wasm("postseal")).await?.into_result()?;
+    escrow
+        .call(escrow.id(), "new")
+        .args_json(json!({
+            "owner": root.id(),
+            "key_admin": root.id(),
+            "vk": fixture["vk"],
+            "mock_intents": null,
+            "audience": AUD,
+            "registry_kind": "synthetic-test",
+            "moduli_hex": [modulus_hex],
+        }))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let sender = root
+        .create_subaccount("sender3")
+        .initial_balance(NearToken::from_near(5))
+        .transact()
+        .await?
+        .into_result()?;
+    let attacker = root
+        .create_subaccount("attacker")
+        .initial_balance(NearToken::from_near(5))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let commitment_hex = hex::encode(claim_commitment(&[9u8; 32], "recipient@gmail.com"));
+    let expiry_ns = worker.view_block().await?.timestamp() + 60_000_000_000;
+    let created = sender
+        .call(escrow.id(), "create_claim")
+        .args_json(json!({
+            "commitment_hex": commitment_hex,
+            "expiry_ns": expiry_ns.to_string(),
+            "audience": AUD,
+        }))
+        .deposit(NearToken::from_near(1))
+        .transact()
+        .await?
+        .into_result()?;
+    let claim_id: u64 = created.json()?;
+    assert_eq!(claim_id, 1, "fixture nonce is bound to claim id 1");
+
+    let record: serde_json::Value = escrow
+        .view(escrow.id(), "get_claim")
+        .args_json(json!({ "claim_id": claim_id.to_string() }))
+        .await?
+        .json()?;
+    assert_eq!(record["audience"], AUD);
+
+    // The fixture proof carries the shared audience hash. Submitting it
+    // against a payment pinned to the malicious audience must fail, even
+    // when the attacker names its own payout account.
+    let pinned = sender
+        .call(escrow.id(), "create_claim")
+        .args_json(json!({
+            "commitment_hex": commitment_hex,
+            "expiry_ns": expiry_ns.to_string(),
+            "audience": malicious_audience,
+        }))
+        .deposit(NearToken::from_near(1))
+        .transact()
+        .await?
+        .into_result()?;
+    let pinned_id: u64 = pinned.json()?;
+    let pinned_record: serde_json::Value = escrow
+        .view(escrow.id(), "get_claim")
+        .args_json(json!({ "claim_id": pinned_id.to_string() }))
+        .await?
+        .json()?;
+    assert_eq!(pinned_record["audience"], malicious_audience);
+
+    let stolen = attacker
+        .call(escrow.id(), "claim")
+        .args_json(json!({
+            "claim_id": pinned_id.to_string(),
+            "payout_account": "attacker.near",
+            "proof": fixture["proof"],
+            "public_inputs": fixture["public_inputs"],
+        }))
+        .max_gas()
+        .transact()
+        .await?;
+    assert!(
+        stolen.is_failure(),
+        "a proof for the shared audience must not pay a claim pinned to another audience"
+    );
+
+    // A proof whose public audience hash is rewritten to the malicious
+    // audience must also fail. The Groth16 check binds the hash, and the
+    // contract rebuilds the expected hash from the claim audience.
+    let mut forged_inputs = fixture["public_inputs"].clone();
+    forged_inputs[20] = json!("1");
+    forged_inputs[21] = json!("2");
+    let forged = attacker
+        .call(escrow.id(), "claim")
+        .args_json(json!({
+            "claim_id": claim_id.to_string(),
+            "payout_account": "attacker.near",
+            "proof": fixture["proof"],
+            "public_inputs": forged_inputs,
+        }))
+        .max_gas()
+        .transact()
+        .await?;
+    assert!(
+        forged.is_failure(),
+        "rewriting the proof audience hash must not steal a shared-audience claim"
+    );
+
+    let still_open: serde_json::Value = escrow
+        .view(escrow.id(), "get_claim")
+        .args_json(json!({ "claim_id": claim_id.to_string() }))
+        .await?
+        .json()?;
+    assert_eq!(still_open["claimed"], false);
+    assert_eq!(still_open["audience"], AUD);
 
     Ok(())
 }
@@ -287,6 +440,7 @@ async fn sandbox_google_registry_rejects_synthetic_modulus() -> anyhow::Result<(
         .args_json(json!({
             "commitment_hex": commitment_hex,
             "expiry_ns": expiry_ns.to_string(),
+            "audience": AUD,
         }))
         .deposit(NearToken::from_near(1))
         .transact()

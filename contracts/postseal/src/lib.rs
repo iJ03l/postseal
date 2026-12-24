@@ -4,7 +4,9 @@
 //! RSA signature, issuer, audience, expiry, email_verified, salted email
 //! commitment, and payout nonce. The contract also checks that the public RSA
 //! modulus is in this deployment's key registry, and that the public audience
-//! hash matches the audience configured at deployment.
+//! hash matches the audience stored on that claim when the payment was created.
+//! The deployment audience is the default shared claim audience. A sender MAY
+//! pin a different audience on one payment.
 //!
 //! A Google registry and a synthetic test registry are separate deployment
 //! kinds. A synthetic key cannot be added to a Google deployment.
@@ -34,6 +36,7 @@ pub struct Claim {
     pub expiry_ns: U64,
     pub claimed: bool,
     pub refunded: bool,
+    pub audience: String,
 }
 
 #[near(contract_state)]
@@ -139,24 +142,39 @@ impl Postseal {
     }
 
     #[payable]
-    pub fn create_claim(&mut self, commitment_hex: String, expiry_ns: U64) -> u64 {
+    pub fn create_claim(&mut self, commitment_hex: String, expiry_ns: U64, audience: String) -> u64 {
         let amount = env::attached_deposit();
         let expiry_ns = expiry_ns.0;
         assert!(amount.as_yoctonear() > 0, "deposit required");
         assert!(expiry_ns > env::block_timestamp(), "expiry must be in the future");
         assert_eq!(commitment_hex.len(), 64, "commitment must be 32 bytes hex");
+        assert!(!audience.is_empty(), "audience required");
+        assert!(audience.len() <= MAX_AUDIENCE_LEN, "audience longer than circuit cap");
         let claim_id = self.next_claim_id;
         self.next_claim_id += 1;
+        let sender = env::predecessor_account_id();
         self.claims.insert(
             claim_id,
             Claim {
-                sender: env::predecessor_account_id(),
-                commitment_hex,
+                sender: sender.clone(),
+                commitment_hex: commitment_hex.clone(),
                 amount: U128(amount.as_yoctonear()),
                 expiry_ns: U64(expiry_ns),
                 claimed: false,
                 refunded: false,
+                audience: audience.clone(),
             },
+        );
+        emit_event(
+            "claim_created",
+            serde_json::json!({
+                "claim_id": claim_id.to_string(),
+                "sender": sender,
+                "commitment_hex": commitment_hex,
+                "amount": amount.as_yoctonear().to_string(),
+                "expiry_ns": expiry_ns.to_string(),
+                "audience": audience,
+            }),
         );
         claim_id
     }
@@ -196,7 +214,7 @@ impl Postseal {
             &record.commitment_hex,
             claim_id,
             payout_account.as_str(),
-            &self.audience,
+            &record.audience,
             env::block_timestamp(),
             &public_inputs,
         );
@@ -209,6 +227,14 @@ impl Postseal {
         record.claimed = true;
         self.claims.insert(claim_id, record.clone());
         self.used_nullifiers.insert(nullifier_hex, true);
+        emit_event(
+            "claim_paid",
+            serde_json::json!({
+                "claim_id": claim_id.to_string(),
+                "payout_account": payout_account,
+                "amount": record.amount.0.to_string(),
+            }),
+        );
 
         let amount = NearToken::from_yoctonear(record.amount.0);
         if let Some(mock) = self.mock_intents.clone() {
@@ -244,6 +270,14 @@ impl Postseal {
         );
         record.refunded = true;
         self.claims.insert(claim_id, record.clone());
+        emit_event(
+            "claim_refunded",
+            serde_json::json!({
+                "claim_id": claim_id.to_string(),
+                "sender": record.sender,
+                "amount": record.amount.0.to_string(),
+            }),
+        );
         let _ = Promise::new(record.sender).transfer(NearToken::from_yoctonear(record.amount.0));
     }
 
@@ -261,6 +295,18 @@ impl Postseal {
     ) -> bool {
         verify_groth16(&vk, &proof, &public_inputs)
     }
+}
+
+fn emit_event(event: &str, data: serde_json::Value) {
+    env::log_str(&format!(
+        "EVENT_JSON:{}",
+        serde_json::json!({
+            "standard": "postseal",
+            "version": "0.1.0",
+            "event": event,
+            "data": data,
+        })
+    ));
 }
 
 fn expected_claim_inputs(
