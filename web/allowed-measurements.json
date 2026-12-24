@@ -1,5 +1,5 @@
 {
-  "label": "SIMULATED measurement list for the local dstack simulator. Not a real TDX measurement.",
-  "measurements": ["simulated-dstack-compose"],
+  "label": "Production measurement list. Empty until a real TDX boot publishes MRTD, RTMR values, and the compose hash. A production page fails closed while this list is empty.",
+  "measurements": [],
   "tdx_measurements": []
 }

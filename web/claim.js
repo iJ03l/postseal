@@ -149,6 +149,14 @@ async function verifyAttestation(config) {
   const att = await response.json();
   if (att.nonce !== nonce) throw new Error("nonce mismatch");
   const allowed = await fetch("./allowed-measurements.json").then((item) => item.json());
+  if (config.attestationMode === "tdx") {
+    if (!allowed.tdx_measurements || allowed.tdx_measurements.length === 0) {
+      throw new Error("production measurements missing");
+    }
+    if ((allowed.measurements || []).some((item) => String(item).includes("simulated"))) {
+      throw new Error("simulated measurement refused");
+    }
+  }
 
   const expected = new Uint8Array(64);
   expected.set(await sha256(fromHex(att.public_key)), 0);
@@ -195,8 +203,15 @@ async function verifyAttestation(config) {
 
 async function main() {
   const config = await fetch("./claim-config.json").then((response) => response.json());
+  if (config.payoutRoute && config.payoutRoute !== "confidential-intents" && config.attestationMode === "tdx") {
+    setStatus("Production payout settings are missing.");
+    return;
+  }
   if (config.attestationMode === "simulator") {
     testLabel.style.display = "block";
+  } else if (config.attestationMode !== "tdx") {
+    setStatus("Attestation mode is missing. The Google token will not be sent.");
+    return;
   }
   const params = query();
   const claimId = params.get("claim_id");

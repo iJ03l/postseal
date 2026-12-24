@@ -32,7 +32,8 @@ const CORS_ORIGINS = (process.env.CORS_ORIGINS || "")
   .map((item) => item.trim())
   .filter(Boolean);
 const AUDIENCE = process.env.AUDIENCE || process.env.GOOGLE_CLIENT_ID || "";
-const REGISTRY_KIND = process.env.REGISTRY_KIND || "synthetic-test";
+const BUILD = process.env.POSTSEAL_BUILD || "production";
+const REGISTRY_KIND = process.env.REGISTRY_KIND || "google";
 const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 16384);
 const PROVE_TIMEOUT_MS = Number(process.env.PROVE_TIMEOUT_MS || 120000);
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT || 1);
@@ -41,7 +42,7 @@ const RATE_LIMIT = Number(process.env.RATE_LIMIT || 8);
 const RATE_WINDOW_MS = Number(process.env.RATE_WINDOW_MS || 60000);
 const TEMP_ROOT = process.env.TEMP_ROOT || "/dev/shm/postseal-prover";
 const DSTACK_ENDPOINT = process.env.DSTACK_ENDPOINT || process.env.DSTACK_SIMULATOR_ENDPOINT || "";
-const ATTESTATION_MODE = process.env.ATTESTATION_MODE || "simulator";
+const ATTESTATION_MODE = process.env.ATTESTATION_MODE || "tdx";
 const MEASUREMENT = process.env.MEASUREMENT || "";
 const ZKEY_PATH = process.env.ZKEY_PATH || "";
 const WASM_PATH = process.env.WASM_PATH || "";
@@ -55,6 +56,8 @@ const RELAY_PRIVATE_KEY = process.env.RELAY_PRIVATE_KEY || "";
 const CONTRACT_ID = process.env.CONTRACT_ID || "";
 const NEAR_RPC = process.env.NEAR_RPC || "https://rpc.testnet.fastnear.com";
 const NEAR_NETWORK = process.env.NEAR_NETWORK || "testnet";
+const PAYOUT_ROUTE = process.env.PAYOUT_ROUTE || "confidential-intents";
+const PAYOUT_OPERATOR = process.env.PAYOUT_OPERATOR || "";
 
 if (!AUDIENCE) {
   console.error("AUDIENCE or GOOGLE_CLIENT_ID is required");
@@ -64,8 +67,12 @@ if (CORS_ORIGINS.length === 0) {
   console.error("CORS_ORIGINS is required");
   process.exit(1);
 }
-if (NEAR_NETWORK !== "testnet") {
-  console.error("this hackathon server accepts testnet only");
+if (NEAR_NETWORK !== "testnet" && NEAR_NETWORK !== "mainnet") {
+  console.error("NEAR_NETWORK must be testnet or mainnet");
+  process.exit(1);
+}
+if (BUILD !== "production" && NEAR_NETWORK !== "testnet") {
+  console.error("a test build accepts testnet only");
   process.exit(1);
 }
 if (!DSTACK_ENDPOINT) {
@@ -75,6 +82,40 @@ if (!DSTACK_ENDPOINT) {
 if (ATTESTATION_MODE !== "simulator" && ATTESTATION_MODE !== "tdx") {
   console.error("ATTESTATION_MODE must be simulator or tdx");
   process.exit(1);
+}
+if (BUILD !== "production" && BUILD !== "test") {
+  console.error("POSTSEAL_BUILD must be production or test");
+  process.exit(1);
+}
+if (BUILD === "production") {
+  if (ATTESTATION_MODE !== "tdx") {
+    console.error("production build refuses simulator attestation");
+    process.exit(1);
+  }
+  if (REGISTRY_KIND !== "google") {
+    console.error("production build refuses a synthetic key registry");
+    process.exit(1);
+  }
+  if (SYNTHETIC_JWK_PATH) {
+    console.error("production build refuses a synthetic JWK path");
+    process.exit(1);
+  }
+  if (process.env.DSTACK_SIMULATOR_ENDPOINT) {
+    console.error("production build refuses the dstack simulator endpoint");
+    process.exit(1);
+  }
+  if (GOOGLE_JWKS_URL !== "https://www.googleapis.com/oauth2/v3/certs") {
+    console.error("production build requires Google live JWKS");
+    process.exit(1);
+  }
+  if (PAYOUT_ROUTE !== "confidential-intents") {
+    console.error("production build requires confidential-intents payout");
+    process.exit(1);
+  }
+  if (!PAYOUT_OPERATOR) {
+    console.error("production build requires PAYOUT_OPERATOR");
+    process.exit(1);
+  }
 }
 
 function logLine(message) {

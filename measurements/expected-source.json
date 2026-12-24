@@ -4,7 +4,7 @@
   "files": [
     {
       "path": "Dockerfile",
-      "sha256": "199b1a72a037e210e20022a85899512f07368d98486aa3594c995264ae5a3938"
+      "sha256": "0ae0b965d83f066a20e8f04e094d22b5f88f758f5f178270b1e3c486bc360069"
     },
     {
       "path": "docker/entrypoint.sh",
@@ -16,7 +16,7 @@
     },
     {
       "path": "server/prover.mjs",
-      "sha256": "c724df8db2e9a40b44be937f2dc82e88600f680ebd29637515dc202577cb2109"
+      "sha256": "e80215687ed8cbcde745c9fd370800247e33cb4147b0bf816c13c10f5b8a9c9d"
     },
     {
       "path": "server/seal.mjs",
@@ -36,11 +36,11 @@
     },
     {
       "path": "web/claim.js",
-      "sha256": "ed2e0ba43354aa73dd015ec6b66f9522e67ca2f19f0ddd31f5692630c48df075"
+      "sha256": "962c4634a9fb030f06e5926e5930b9881d3556ca802d0ba78ea8b387c109bf8a"
     },
     {
       "path": "web/allowed-measurements.json",
-      "sha256": "7a882d01bb6af2097cb04080cbc1e51a652d2632d6201cbb300474b2124a5828"
+      "sha256": "6e6651215369ba6f69b2af32a6ddc8d75da561715c3d3059122543c6e032dc53"
     },
     {
       "path": "circuits/groth16-jwt/jwt_claim_private.circom",

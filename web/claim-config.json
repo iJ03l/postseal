@@ -1,9 +1,10 @@
 {
   "googleClientId": "505758361748-2j8jivi15qv24miqkq59c1gb27mujldc.apps.googleusercontent.com",
-  "apiOrigin": "http://127.0.0.1:8787",
+  "apiOrigin": "",
   "nearNetwork": "testnet",
-  "contractId": "postseal-escrow-15efff74.testnet",
+  "contractId": "",
   "rpcUrl": "https://rpc.testnet.fastnear.com",
-  "attestationMode": "simulator",
-  "pccsUrl": "https://api.trustedservices.intel.com"
+  "attestationMode": "tdx",
+  "pccsUrl": "https://api.trustedservices.intel.com",
+  "payoutRoute": "confidential-intents"
 }

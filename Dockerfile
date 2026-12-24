@@ -36,5 +36,10 @@ ENV NODE_PATH=/app/server/node_modules
 ENV PORT=8787
 ENV TEMP_ROOT=/dev/shm/postseal-prover
 ENV NODE_OPTIONS=--max-old-space-size=4096
+ENV POSTSEAL_BUILD=production
+ENV ATTESTATION_MODE=tdx
+ENV REGISTRY_KIND=google
+ENV GOOGLE_JWKS_URL=https://www.googleapis.com/oauth2/v3/certs
+ENV PAYOUT_ROUTE=confidential-intents
 EXPOSE 8787
 ENTRYPOINT ["docker/entrypoint.sh"]

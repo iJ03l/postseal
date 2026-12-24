@@ -1,0 +1,11 @@
+{
+  "label": "TEST ONLY. Simulator claim config. A production page must not load this file.",
+  "googleClientId": "synthetic-client.apps.googleusercontent.com",
+  "apiOrigin": "http://127.0.0.1:8787",
+  "nearNetwork": "testnet",
+  "contractId": "",
+  "rpcUrl": "https://rpc.testnet.fastnear.com",
+  "attestationMode": "simulator",
+  "pccsUrl": "https://api.trustedservices.intel.com",
+  "payoutRoute": "mock-shield"
+}
