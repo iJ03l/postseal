@@ -168,7 +168,15 @@ function buildWasmFromCommit(repoRoot, commit, feature) {
     if (built.status !== 0) {
       throw new Error(`build from ${commit} failed`);
     }
-    const wasm = readFileSync(join(work, "target/wasm32-unknown-unknown/release/postseal.wasm"));
+    const builtWasm = join(work, "target/wasm32-unknown-unknown/release/postseal.wasm");
+    const optimized = join(cacheDir, "postseal.opt.wasm");
+    const opt = spawnSync("sh", [join(work, "scripts/optimize_wasm.sh"), builtWasm, optimized], {
+      encoding: "utf8",
+    });
+    if (opt.status !== 0) {
+      throw new Error(`wasm optimize from ${commit} failed`);
+    }
+    const wasm = readFileSync(optimized);
     writeFileSync(cached, wasm);
     return cached;
   } finally {
