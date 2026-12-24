@@ -10,6 +10,7 @@ import { buildClaimLink } from "./link.js";
 import { claimState, viewFunction, type ClaimRecord, type ClaimState } from "./rpc.js";
 import { assertTrustedDeployment } from "./trust.js";
 import { encryptEnvelope } from "./attest.js";
+import { assertShieldIntent, assertShieldQuote, type GeneratedIntent, type ShieldQuoteResponse } from "./shield.js";
 import {
   DstackTdxProvider,
   verifyBeforeToken,
@@ -218,6 +219,87 @@ export class Postseal {
       },
       gas: "300000000000000",
     });
+  }
+
+  async shield(input: {
+    claimId: string;
+    payoutAccount: string;
+    amount: string;
+    recipient: string;
+    signIntent: (payload: { recipient: string; nonce: string; message: string }) => Promise<{
+      public_key: string;
+      signature: string;
+    }>;
+  }): Promise<{ status: string; depositAddress: string; simulated?: boolean }> {
+    if (!this.config.proverUrl) {
+      throw new PostsealError("prover_error", "proverUrl is required to shield.");
+    }
+    const current = await this.status(input.claimId);
+    if (current.state !== "claimed" && current.state !== "recovered") {
+      throw new PostsealError("claim_closed", `Claim is ${current.state}.`);
+    }
+    const origin = this.config.proverUrl.replace(/\/$/, "");
+    const quoteResponse = await fetch(`${origin}/shield/quote`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        amount: input.amount,
+        recipient: input.recipient,
+        refundTo: input.payoutAccount,
+      }),
+    });
+    const quoteBody = (await quoteResponse.json()) as ShieldQuoteResponse & { error?: string; simulated?: boolean };
+    if (!quoteResponse.ok) {
+      throw new PostsealError("bad_quote", quoteBody.error || "Quote failed.");
+    }
+    const quote = assertShieldQuote(quoteBody, {
+      amount: input.amount,
+      recipient: input.recipient,
+      refundTo: input.payoutAccount,
+    });
+    const generatedResponse = await fetch(`${origin}/shield/generate-intent`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        signerId: input.payoutAccount,
+        depositAddress: quote.depositAddress,
+      }),
+    });
+    const generated = (await generatedResponse.json()) as GeneratedIntent & { error?: string };
+    if (!generatedResponse.ok) {
+      throw new PostsealError("bad_intent", generated.error || "Intent generation failed.");
+    }
+    const checked = assertShieldIntent(generated, {
+      signerId: input.payoutAccount,
+      depositAddress: quote.depositAddress,
+      amount: input.amount,
+    });
+    const signed = await input.signIntent(checked.payload);
+    const submitted = await fetch(`${origin}/shield/submit-intent`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        depositAddress: quote.depositAddress,
+        signedData: {
+          standard: "nep413",
+          payload: checked.payload,
+          public_key: signed.public_key,
+          signature: signed.signature,
+        },
+      }),
+    });
+    if (!submitted.ok) {
+      throw new PostsealError("prover_error", "Signed intent was not accepted.");
+    }
+    const statusResponse = await fetch(
+      `${origin}/shield/status?depositAddress=${encodeURIComponent(quote.depositAddress)}`,
+    );
+    const statusBody = (await statusResponse.json()) as { status?: string; simulated?: boolean };
+    return {
+      status: statusBody.status || "PENDING_DEPOSIT",
+      depositAddress: quote.depositAddress,
+      ...(statusBody.simulated || quoteBody.simulated ? { simulated: true } : {}),
+    };
   }
 
   async retryPayout(claimId: string): Promise<SendResult> {

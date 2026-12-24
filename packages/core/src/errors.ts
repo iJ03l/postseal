@@ -13,7 +13,10 @@ export type PostsealErrorCode =
   | "attestation_failed"
   | "simulator_refused"
   | "measurements_required"
-  | "untrusted_deployment";
+  | "untrusted_deployment"
+  | "bad_recovery"
+  | "bad_quote"
+  | "bad_intent";
 
 export class PostsealError extends Error {
   readonly code: PostsealErrorCode;

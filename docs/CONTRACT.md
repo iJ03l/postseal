@@ -41,7 +41,7 @@ Synthetic registries, mock intents, and a public payout route exist only in the 
 
 ## Payout
 
-On a valid claim the contract marks the payment `paying`. It wraps the deposit and deposits wNEAR to the intents ledger with `msg` set to the bound payout account. `claimed` becomes true only after that public credit succeeds. The contract does not transfer to the Confidential Intents treasury.
+On a valid claim the contract marks the payment `paying`. It wraps the deposit and deposits wNEAR to the intents ledger with `msg` set to the bound payout account. `claimed` becomes true only after that public credit succeeds. The contract does not transfer to the Confidential Intents treasury and does not shield. The claim page performs the confidential step after the public credit.
 
 A failed wrap or deposit leaves the claim `payout_failed`. Anyone can call `retry_payout`. The recipient path can call `recover_to_recipient`. After a failed deposit, recovery credits the bound payout account on the public intents ledger. Only the sender can call `refund_failed_payout`, and only after the recipient recovery window. Production sets that window to 7 days.
 

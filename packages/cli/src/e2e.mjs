@@ -92,13 +92,61 @@ async function encryptEnvelope(publicKeyHex, payload) {
   };
 }
 
+function u32le(value) {
+  const buf = Buffer.alloc(4);
+  buf.writeUInt32LE(value);
+  return buf;
+}
+
+function base58(bytes) {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let zeros = 0;
+  while (zeros < bytes.length && bytes[zeros] === 0) zeros += 1;
+  const digits = [0];
+  for (let i = zeros; i < bytes.length; i += 1) {
+    let carry = bytes[i];
+    for (let j = 0; j < digits.length; j += 1) {
+      carry += digits[j] << 8;
+      digits[j] = carry % 58;
+      carry = (carry / 58) | 0;
+    }
+    while (carry > 0) {
+      digits.push(carry % 58);
+      carry = (carry / 58) | 0;
+    }
+  }
+  return "1".repeat(zeros) + digits.reverse().map((digit) => alphabet[digit]).join("");
+}
+
+async function signNep413(keyPair, payload) {
+  const nonce = Buffer.from(payload.nonce, "base64");
+  if (nonce.length !== 32) throw new Error("NEP-413 nonce must be 32 bytes");
+  const message = Buffer.from(payload.message);
+  const recipient = Buffer.from(payload.recipient);
+  const encoded = Buffer.concat([
+    u32le(2147484061),
+    u32le(message.length),
+    message,
+    nonce,
+    u32le(recipient.length),
+    recipient,
+    Buffer.from([0]),
+  ]);
+  const hash = createHash("sha256").update(encoded).digest();
+  const signed = keyPair.sign(hash);
+  return {
+    public_key: keyPair.getPublicKey().toString(),
+    signature: `ed25519:${base58(signed.signature)}`,
+  };
+}
+
 export async function runE2e(options) {
   if ((process.env.NEAR_NETWORK || "testnet") !== "testnet") {
     throw new Error("e2e in this repository refuses mainnet");
   }
   const outDir = options.outDir || "/tmp/postseal-e2e";
   mkdirSync(outDir, { recursive: true, mode: 0o700 });
-  const { Account, JsonRpcProvider, KeyPair, nearToYocto, teraToGas } = await import(
+  const { Account, JsonRpcProvider, KeyPair, keyToImplicitAddress, nearToYocto, teraToGas } = await import(
     "../../../server/node_modules/near-api-js/lib/index.js"
   );
   const provider = new JsonRpcProvider({ url: RPC });
@@ -139,11 +187,14 @@ export async function runE2e(options) {
   const vkPath = options.vkPath || "/tmp/circom-jwt/build-claim-1728/verification_key.json";
   const wasmPath = options.wasmPath || "target/wasm32-unknown-unknown/release/postseal.wasm";
   const mockPath = options.mockPath || "target/wasm32-unknown-unknown/release/mock_intents.wasm";
+  const wrapPath = options.wrapPath || "target/wasm32-unknown-unknown/release/mock_wrap.wasm";
   const proverUrl = options.proverUrl || "http://127.0.0.1:8788";
   const modulusHex = readFileSync(options.modulusPath || "/tmp/postseal-server-token/modulus.hex", "utf8").trim();
   const vk = vkFromSnarkjs(JSON.parse(readFileSync(vkPath, "utf8")));
   const audience = "synthetic-client.apps.googleusercontent.com";
-  const payout = "recipient-implicit.near";
+  const payoutKey = KeyPair.fromRandom("ed25519");
+  const payout = keyToImplicitAddress(payoutKey.getPublicKey());
+  writeFileSync(join(outDir, "payout.key"), payoutKey.toString(), { mode: 0o600 });
   const email = "recipient@gmail.com";
   const salt = randomBytes(32);
 
@@ -153,11 +204,26 @@ export async function runE2e(options) {
 
   const escrow = await makeAccount("postseal-escrow");
   const mock = await makeAccount("postseal-mock");
+  const wrap = await makeAccount("postseal-wrap");
   const sender = await makeAccount("postseal-sender");
   const googleEscrow = await makeAccount("postseal-google");
+  const funder = await makeAccount("postseal-funder");
+  // The testnet faucet grant is about 10 NEAR. The test wasm locks about 9.5 NEAR,
+  // so each escrow needs a second grant before the wrap deposit and later calls.
+  await funder.account.transfer({ receiverId: escrow.accountId, amount: nearToYocto("5") });
+  const funder2 = await makeAccount("postseal-funder2");
+  await funder2.account.transfer({ receiverId: googleEscrow.accountId, amount: nearToYocto("5") });
 
+  await wrap.account.deployContract(readFileSync(wrapPath));
+  await wrap.account.callFunction({ contractId: wrap.accountId, methodName: "new", args: {}, gas: teraToGas("30") });
   await mock.account.deployContract(readFileSync(mockPath));
   await mock.account.callFunction({ contractId: mock.accountId, methodName: "new", args: {}, gas: teraToGas("30") });
+  await mock.account.callFunction({
+    contractId: mock.accountId,
+    methodName: "set_wrap_id",
+    args: { wrap_id: wrap.accountId },
+    gas: teraToGas("30"),
+  });
   await escrow.account.deployContract(readFileSync(wasmPath));
   await escrow.account.callFunction({
     contractId: escrow.accountId,
@@ -166,14 +232,23 @@ export async function runE2e(options) {
       owner: escrow.accountId,
       key_admin: escrow.accountId,
       vk,
-      mock_intents: mock.accountId,
+      mock_intents: null,
       audience,
       registry_kind: "synthetic-test",
       moduli_hex: [modulusHex],
-      payout_route: "mock-shield",
+      payout_route: "confidential-intents",
+      wrap_id: wrap.accountId,
+      intents_id: mock.accountId,
       recipient_recovery_ns: "2000000000",
     },
     gas: teraToGas("80"),
+  });
+  await escrow.account.callFunction({
+    contractId: escrow.accountId,
+    methodName: "prepare_payout",
+    args: {},
+    gas: teraToGas("80"),
+    deposit: nearToYocto("1.25"),
   });
   await escrow.account.deleteKey(KeyPair.fromString(readFileSync(join(outDir, "postseal-escrow.key"), "utf8").trim()).getPublicKey().toString());
 
@@ -238,6 +313,63 @@ export async function runE2e(options) {
   );
   if (claimed.failed) throw new Error(`claim failed: ${claimed.error}`);
 
+  let claimedRecord = null;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    claimedRecord = JSON.parse(
+      Buffer.from(
+        (
+          await provider.query({
+            request_type: "call_function",
+            finality: "final",
+            account_id: escrow.accountId,
+            method_name: "get_claim",
+            args_base64: Buffer.from(JSON.stringify({ claim_id: String(claimId) })).toString("base64"),
+          })
+        ).result,
+      ).toString("utf8"),
+    );
+    if (claimedRecord.payout_status === "paid" || claimedRecord.payout_status === "payout_failed") break;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  if (claimedRecord.payout_status !== "paid") {
+    throw new Error(`claim payout status ${claimedRecord.payout_status}`);
+  }
+  const shieldAmount = String(claimedRecord.amount?.["0"] ?? claimedRecord.amount);
+  const { createShieldProxy, mockConfidentialBalance } = await import("../../server/src/shield-proxy.mjs");
+  const { assertShieldIntent, assertShieldQuote } = await import("../../core/dist/index.js");
+  const shieldProxy = createShieldProxy({ mock: true, store: { quotes: new Map(), jobs: new Map(), balances: new Map() } });
+  const quote = await shieldProxy.proxy("quote", {
+    amount: shieldAmount,
+    recipient: payout,
+    refundTo: payout,
+  });
+  assertShieldQuote(quote, { amount: shieldAmount, recipient: payout, refundTo: payout });
+  const shieldIntent = await shieldProxy.proxy("generate-intent", {
+    signerId: payout,
+    depositAddress: quote.quote.depositAddress,
+  });
+  const checkedIntent = assertShieldIntent(shieldIntent, {
+    signerId: payout,
+    depositAddress: quote.quote.depositAddress,
+    amount: shieldAmount,
+  });
+  const signedShield = await signNep413(payoutKey, checkedIntent.payload);
+  await shieldProxy.proxy("submit-intent", {
+    depositAddress: quote.quote.depositAddress,
+    signedData: {
+      standard: "nep413",
+      payload: checkedIntent.payload,
+      public_key: signedShield.public_key,
+      signature: signedShield.signature,
+    },
+  });
+  const shieldStatus = await shieldProxy.proxy("status", { depositAddress: quote.quote.depositAddress });
+  const shieldBalance = await shieldProxy.proxy("balance", { account: payout });
+  if (shieldStatus.status !== "SUCCESS" || BigInt(shieldBalance.balance) < BigInt(shieldAmount)) {
+    throw new Error("simulated shield did not confirm the recipient balance");
+  }
+  log(`shield ${shieldStatus.status} SIMULATED balance ${shieldBalance.balance}`);
+
   const shortExpiry = (BigInt((await provider.viewBlock({ finality: "final" })).header.timestamp) + 45_000_000_000n).toString();
   const createdRefund = await call(
     sender.account,
@@ -299,7 +431,7 @@ export async function runE2e(options) {
       proof: proofBody.proof,
       public_inputs: proofBody.public_signals,
     },
-    "public inputs do not match this claim",
+    "payout destination does not match this claim",
   );
   const wrongAccountExpiry = (BigInt((await provider.viewBlock({ finality: "final" })).header.timestamp) + 180_000_000_000n).toString();
   const wrongAccountCreated = await call(
@@ -356,7 +488,7 @@ export async function runE2e(options) {
       proof: wrongProof.proof,
       public_inputs: wrongProof.public_signals,
     },
-    "public inputs do not match this claim",
+    "email commitment does not match this claim",
   );
 
   const wrongAudienceCreated = await call(
@@ -383,7 +515,7 @@ export async function runE2e(options) {
       proof: proofBody.proof,
       public_inputs: proofBody.public_signals,
     },
-    "public inputs do not match this claim",
+    "client ID does not match this claim",
   );
 
   const expiredExpiry = (BigInt((await provider.viewBlock({ finality: "final" })).header.timestamp) + 1_800_000_000_000n).toString();
@@ -474,11 +606,13 @@ export async function runE2e(options) {
       owner: googleEscrow.accountId,
       key_admin: googleEscrow.accountId,
       vk,
-      mock_intents: mock.accountId,
+      mock_intents: null,
       audience: "505758361748-2j8jivi15qv24miqkq59c1gb27mujldc.apps.googleusercontent.com",
       registry_kind: "google",
       moduli_hex: liveModuli.length ? liveModuli : googleModuli,
-      payout_route: "mock-shield",
+      payout_route: "confidential-intents",
+      wrap_id: wrap.accountId,
+      intents_id: mock.accountId,
     },
     gas: teraToGas("80"),
   });
@@ -537,6 +671,9 @@ export async function runE2e(options) {
   }
   const code = await rpcQuery({ request_type: "view_code", finality: "final", account_id: escrow.accountId });
   const codeHash = createHash("sha256").update(Buffer.from(code.code_base64, "base64")).digest("hex");
+  const googleCode = await rpcQuery({ request_type: "view_code", finality: "final", account_id: googleEscrow.accountId });
+  const googleCodeHash = createHash("sha256").update(Buffer.from(googleCode.code_base64, "base64")).digest("hex");
+  if (googleCodeHash !== codeHash) throw new Error("rogue-key contract code hash does not match the escrow code hash");
   const vkView = await rpcQuery({
     request_type: "call_function",
     finality: "final",
@@ -552,7 +689,9 @@ export async function runE2e(options) {
     network: "testnet",
     contract_id: escrow.accountId,
     mock_intents: mock.accountId,
+    mock_wrap: wrap.accountId,
     google_contract_id: googleEscrow.accountId,
+    google_code_hash: googleCodeHash,
     code_hash: codeHash,
     verifying_key_hash: createHash("sha256").update(JSON.stringify(verifyingKey)).digest("hex"),
     commit,
@@ -579,6 +718,13 @@ export async function runE2e(options) {
     payout_references: {
       destination: payout,
       claim_hash: claimed.hash,
+    },
+    shield: {
+      status: shieldStatus.status,
+      simulated: true,
+      label: "SIMULATED mock 1Click shield. Not Confidential Intents.",
+      deposit_address: quote.quote.depositAddress,
+      confidential_balance_confirmed: BigInt(shieldBalance.balance) >= BigInt(shieldAmount),
     },
     negatives: await Promise.all(
       negatives.map(async (item) => ({

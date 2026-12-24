@@ -10,7 +10,7 @@ An integrator brings all of the following:
 4. The current Google RSA moduli from `https://www.googleapis.com/oauth2/v3/certs`, refreshed when Google rotates keys.
 5. A Groth16 verifying key. The key in this repository is a local feasibility setup, not a production ceremony.
 6. Enough NEAR on the contract account for wrap storage. Call `prepare_payout` before the first confidential claim. `wrap.near` storage min read on 2026-12-24 was `1250000000000000000000` yoctoNEAR.
-7. `ONE_CLICK_API_KEY` only if the 1Click fallback is used. The production contract path does not need that key. Do not commit it.
+7. `ONE_CLICK_API_KEY` for the claim page shield. The integrator server holds that key and proxies 1Click. The contract payout path does not need it. Do not commit it. Do not put it in the browser.
 8. An RPC URL for the chosen NEAR network.
 9. A CORS origin list for the claim page.
 10. A container registry the confidential VM can pull, and HTTPS URLs for the proving files named in the proving manifest.
@@ -33,11 +33,11 @@ An integrator who controls the page can still ship altered client code. Serving 
 | Integrator | Public chain fields. The email only if they also run a prover that sees the token, or if they ship a claim page that skips attestation | Unclaimed money only if they still hold a full access key and redeploy, or if they add a Google key and wait out the delay, then create a payment that snapshots that key. They cannot take a payment whose snapshot does not include that key. The contract payout path does not send the deposit to the integrator | The prover, the claim page, and Google key updates. A late key update makes claims fail closed |
 | Server host | That a request happened, and the guest if the machine is not real TDX or if the client pins the wrong measurements. A correctly attested production VM does not give the host guest memory | Nothing through the contract. The host can stop the VM | The prover service |
 
-Public on chain: the amount, the time, the sender, the payout account, the claim id, the commitment, the audience, the proof public signals, and the shield memo that names the recipient account. FAR operators can also read confidential state after a live shield. A payment is not fully invisible.
+Public on chain: the amount, the time, the sender, the fresh payout account, the claim id, the commitment, the audience, the proof public signals, and the later shield transfer to the treasury. The shield memo is encrypted for the bridge, so the confidential recipient is not plaintext in that memo. The claim path shields the fresh account to itself, and the account id is the same on the public and confidential ledgers, so the public credit still names the account that receives the confidential balance. FAR operators and 1Click can also read confidential state after a live shield. A payment is not fully invisible.
 
 ## Remaining ways money can be taken or frozen
 
 - `key_admin` can still add a key that becomes usable after the delay, for payments created after that key is active.
 - An unlocked contract account can still be redeployed by whoever holds a full access key.
-- If the live bridge rejects the contract memo, the claim stays `payout_failed` and recoverable. That live check is not run yet.
+- If the live 1Click shield fails or refunds, the balance returns to the claimant payout account. That live check is not run yet.
 - A stopped prover or a refused Google key update can freeze claims until expiry, when the sender can refund.

@@ -280,6 +280,7 @@ test("verify marks simulator, synthetic key, and mock payout from evidence", asy
   assert.equal(result.steps.sign_in.status, "SIMULATED");
   assert.equal(result.steps.payout.status, "SIMULATED");
   assert.equal(result.steps.attestation.status, "SIMULATED");
+  assert.equal(result.steps.shield.status, "NOT RUN");
   assert.equal(result.steps.private_leg.status, "NOT RUN");
   assert.match(result.steps.private_leg.detail, /never reports the private leg as verified on chain/);
   assert.equal(result.overall, "INCOMPLETE");
@@ -310,6 +311,13 @@ test("a negative that fails without the contract error is FAILED", async () => {
   });
   assert.equal(result.steps.negatives.status, "FAILED");
   assert.match(result.steps.negatives.detail, /wrong reason/);
+});
+
+test("verify marks a mock shield as SIMULATED and never as a private on-chain proof", async () => {
+  const result = await run(receipt({ shield: { status: "SUCCESS", simulated: true, label: "SIMULATED mock 1Click" } }));
+  assert.equal(result.steps.shield.status, "SIMULATED");
+  assert.equal(result.steps.private_leg.status, "NOT RUN");
+  assert.equal(result.overall, "INCOMPLETE");
 });
 
 test("results page shows each step and does not call incomplete a pass", () => {

@@ -34,5 +34,21 @@ export {
   type TeeQuote,
 } from "./tee.js";
 export { assertTrustedDeployment, publishedContract, type PublishedContract } from "./trust.js";
+export {
+  assertShieldIntent,
+  assertShieldQuote,
+  confidentialBalanceCovers,
+  entropyFromPhrase,
+  implicitAccountFromPublicKey,
+  parseIntentMessage,
+  phraseFromEntropy,
+  publicLinksAfterClaim,
+  recoveryWords,
+  seedFromPhrase,
+  shieldState,
+  type GeneratedIntent,
+  type ShieldQuoteResponse,
+  type ShieldState,
+} from "./shield.js";
 export const SPEC_VERSION = "0.1";
 export const TEST_SHARED_AUDIENCE = "synthetic-client.apps.googleusercontent.com";

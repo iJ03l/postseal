@@ -1,19 +1,45 @@
-# Developer-kit testnet run
+# Testnet runs
 
-Status: tested with synthetic data. This run used a synthetic token, the dstack simulator, the `test-fakes` wasm, and a mock shield. It is not a Google token, not real TDX hardware, and not Confidential Intents.
+Status: tested with synthetic data. These runs used a synthetic token, the dstack simulator, and the `test-fakes` wasm. They are not a Google token, not real TDX hardware, and not Confidential Intents.
 
 Attestation has not yet run on real TDX hardware.
 
-The updated contract stores the audience on each claim and publishes `key_admin()` and `owner()`. On both deployed test contracts, `key_admin` and `owner` are the deploying account.
+Testnet has no `intents.near`. The wrap and credit route below used mock wrap and mock intents. Those mocks are labelled SIMULATED.
 
-## Accounts
+## Wrap and credit route
+
+This run used the production-shaped payout route: the contract wraps, then credits the bound payout account. The mocks are not `wrap.near` and not `intents.near`.
+
+- Escrow: `postseal-escrow-bba37bad.testnet`
+- Mock wrap: `postseal-wrap-7731dba1.testnet`
+- Mock intents: `postseal-mock-a880041b.testnet`
+- Sender: `postseal-sender-ad1d2a8d.testnet`
+- Code hash: `2a0feecd7353dea9e01b10532b520680f2dc9f794364b3fa1128db0501f8e423`
+- Build: `test-fakes`
+- Payout route: `confidential-intents`
+- Bound payout account: `recipient-implicit.near`
+
+| Step | Result | Link |
+| --- | --- | --- |
+| Success wrap and credit | paid | https://explorer.testnet.near.org/transactions/66xfatNY5xnLEoAx6NXe3RMjYe8Bs4ufX6sLCYCeTcGM |
+| Failed wrap | payout_failed, step wrap | https://explorer.testnet.near.org/transactions/dSGjXpfx3NUKRHwNrFCbZHvooY1XtJdZZFZxDWnZEqf |
+| Retry after failed wrap | paid | https://explorer.testnet.near.org/transactions/fwwBi1vRtNRTqfUK4cNqVmXAYvhWdxDFEQ2mKChFjpS |
+| Failed deposit | payout_failed, step deposit | https://explorer.testnet.near.org/transactions/5BZeMzrcH5kkdEaoUZQe854VJtrHH6md1gKy8qcXiDGk |
+| Sender refund during the recovery window | rejected, log `recipient recovery window is still open` | https://explorer.testnet.near.org/transactions/3tzHH6q3o6hdHQtKp1Nn6JHeQ41UhnAoathrjGdFQwTn |
+| Recovery to the recipient | recovered | https://explorer.testnet.near.org/transactions/9B7xs13mMJchjZ1NWBqxnF6WBeLrpv9yh1qhdKNpW54y |
+
+RPC read-back after the run: claim 1 paid, claim 2 paid, claim 3 recovered. The success claim burnt 84.223 TGas, transaction plus receipts. The success logs include `SIMULATED_WRAP` and `SIMULATED_INTENTS_DEPOSIT`.
+
+This route stops at the public credit. It does not run the claim page shield.
+
+## Earlier mock shield run
+
+An earlier developer-kit run used a mock shield, not the wrap and credit route. That run is kept here as history.
 
 - Synthetic escrow: `postseal-escrow-82b1b85f.testnet`
 - Mock intents: `postseal-mock-a2409335.testnet`
 - Sender: `postseal-sender-51c016b9.testnet`
 - Google registry escrow: `postseal-google-2aa993cf.testnet`
-
-## Transactions
 
 | Step | Result | Link |
 | --- | --- | --- |
@@ -33,6 +59,4 @@ The updated contract stores the audience on each claim and publishes `key_admin(
 | Create Google registry claim | succeeded | https://testnet.nearblocks.io/txns/5viFHuBa5HazpZ35y4zC76wLnthKWu7Web6H6TygMtDf |
 | Google registry rejects synthetic key | failed as expected | https://testnet.nearblocks.io/txns/3DsVjiPEnzrP6SBKEXDXigWgZcFj84YWCL614tYrr3SY |
 
-Claim gas burnt on the successful synthetic claim was 69146291938550.
-
-A first attempt failed because the token key did not match the prover key. That attempt is not listed here. The successful run used the matching synthetic key.
+Claim gas burnt on that earlier successful synthetic claim was 69146291938550.

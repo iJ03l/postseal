@@ -133,6 +133,57 @@
     "claim_gas": 68895439982865,
     "sandbox_claim_gas": 68822370380192
   },
+  "production_wasm": {
+    "label": "Measured 2026-12-24 after the quote verifier was linked into the escrow. Storage uses live protocol 10^19 yoctoNEAR per byte.",
+    "production_bytes": 948383,
+    "test_fakes_bytes": 950035,
+    "quote_verify_bytes": 640077,
+    "wasm_opt_oz_bytes": 801886,
+    "no_quote_stub_bytes": 443549,
+    "quote_verifier_growth_bytes": 504834,
+    "production_storage_near": "9.48383",
+    "wasm_opt_storage_near": "8.01886",
+    "global_contract_burn_near": "94.8383",
+    "locked_forever_near": "9.48508",
+    "recoverable_from_locked_escrow_near": "0",
+    "burned_known_near": "0.02752",
+    "known_total_near": "9.51260",
+    "note": "Known total leaves unmeasured init, mainnet wrap, deposit, and 1Click fee out. wasm-opt was measured and not adopted."
+  },
+  "ultrahonk_near": {
+    "label": "Measured yes for a small compatible proof. Measured no for this claim circuit.",
+    "compatible_proof_bytes": 7232,
+    "compatible_vk_bytes": 1888,
+    "compatible_sandbox_gas": 215124465976600,
+    "compatible_verified": true,
+    "jwt_bb087_proof_bytes": 16224,
+    "jwt_bb087_vk_bytes": 1760,
+    "jwt_bb087_near_verified": false,
+    "jwt_bb087_gas": 20315916986083,
+    "claim_circuit_answer": "no"
+  },
+  "ceremony_dry_run": {
+    "label": "LOCAL DRY RUN. Not a ceremony. Three contributors on one machine.",
+    "input_sha256": "71e4a54b577298eff2e79d2f8f4a9173906feb6616321113ca066207273027c3",
+    "contributor_1_sha256": "c76519d638c9d385511364a4002f0613a940442f239fddd5aef4c52c7a4b2f45",
+    "contributor_2_sha256": "f36d9e5d9ddfdaa817e9f9c1b24cd126995bfcc1dd8a75680ee35edd9c07b564",
+    "contributor_3_sha256": "777a799d57f2158cb214965cbb2ab0639a70bada60c4160bcdaacc5c75c92438"
+  },
+  "testnet_wrap_route": {
+    "label": "SIMULATED mock wrap and mock intents on testnet. Not wrap.near, not intents.near, not Confidential Intents.",
+    "escrow": "postseal-escrow-bba37bad.testnet",
+    "wrap": "postseal-wrap-7731dba1.testnet",
+    "intents": "postseal-mock-a880041b.testnet",
+    "sender": "postseal-sender-ad1d2a8d.testnet",
+    "code_hash": "2a0feecd7353dea9e01b10532b520680f2dc9f794364b3fa1128db0501f8e423",
+    "success": "66xfatNY5xnLEoAx6NXe3RMjYe8Bs4ufX6sLCYCeTcGM",
+    "failed_wrap": "dSGjXpfx3NUKRHwNrFCbZHvooY1XtJdZZFZxDWnZEqf",
+    "retry": "fwwBi1vRtNRTqfUK4cNqVmXAYvhWdxDFEQ2mKChFjpS",
+    "failed_deposit": "5BZeMzrcH5kkdEaoUZQe854VJtrHH6md1gKy8qcXiDGk",
+    "refund_blocked": "3tzHH6q3o6hdHQtKp1Nn6JHeQ41UhnAoathrjGdFQwTn",
+    "recovery": "9B7xs13mMJchjZ1NWBqxnF6WBeLrpv9yh1qhdKNpW54y",
+    "success_claim_gas": 84222511363911
+  },
   "live_reads": {
     "mainnet_intents_near_code_hash": "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk",
     "testnet_intents_near": "UNKNOWN_ACCOUNT",

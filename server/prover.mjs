@@ -27,6 +27,7 @@ import {
   quoteReportData,
   reportDataFor,
 } from "./seal.mjs";
+import { createShieldProxy } from "../packages/server/src/shield-proxy.mjs";
 
 const PORT = Number(process.env.PORT || 8787);
 const CORS_ORIGINS = (process.env.CORS_ORIGINS || "")
@@ -60,6 +61,11 @@ const NEAR_RPC = process.env.NEAR_RPC || "https://rpc.testnet.fastnear.com";
 const NEAR_NETWORK = process.env.NEAR_NETWORK || "testnet";
 const PAYOUT_ROUTE = process.env.PAYOUT_ROUTE || "confidential-intents";
 const PAYOUT_OPERATOR = process.env.PAYOUT_OPERATOR || "";
+const shieldProxy = createShieldProxy({
+  apiKey: process.env.ONE_CLICK_API_KEY || "",
+  baseUrl: process.env.ONE_CLICK_BASE_URL || "",
+  mock: process.env.ONE_CLICK_MOCK === "1" || BUILD === "test",
+});
 
 if (!AUDIENCE) {
   console.error("AUDIENCE or GOOGLE_CLIENT_ID is required");
@@ -116,6 +122,10 @@ if (BUILD === "production") {
   }
   if (PAYOUT_OPERATOR) {
     console.error("production build refuses PAYOUT_OPERATOR");
+    process.exit(1);
+  }
+  if (process.env.ONE_CLICK_MOCK === "1") {
+    console.error("production build refuses a mock 1Click shield");
     process.exit(1);
   }
   if (!process.env.POSTSEAL_TLS_CERT || !process.env.POSTSEAL_TLS_KEY) {
@@ -560,7 +570,64 @@ async function handleRequest(req, res) {
     }
     return;
   }
+  if (req.method === "GET" && url.pathname === "/shield/balance") {
+    try {
+      const account = url.searchParams.get("account") || "";
+      if (!account) {
+        send(res, 400, { error: "bad_request" }, req);
+        return;
+      }
+      const balance = await shieldProxy.proxy("balance", { account });
+      send(res, 200, balance, req);
+    } catch (error) {
+      send(res, 502, { error: error.message || "shield_balance_failed" }, req);
+    }
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/shield/status") {
+    try {
+      const depositAddress = url.searchParams.get("depositAddress") || "";
+      if (!depositAddress) {
+        send(res, 400, { error: "bad_request" }, req);
+        return;
+      }
+      const status = await shieldProxy.proxy("status", { depositAddress });
+      send(res, 200, status, req);
+    } catch (error) {
+      send(res, 502, { error: error.message || "shield_status_failed" }, req);
+    }
+    return;
+  }
   if (req.method === "GET" && serveStatic(req, res, url.pathname)) return;
+
+  if (req.method === "POST" && url.pathname.startsWith("/shield/")) {
+    if (req.headers.origin && !CORS_ORIGINS.includes(req.headers.origin)) {
+      send(res, 403, { error: "cors" }, req);
+      return;
+    }
+    let raw;
+    try {
+      raw = await readBody(req);
+    } catch (error) {
+      send(res, error.code === "too_large" ? 413 : 400, { error: error.code || "bad_request" }, req);
+      return;
+    }
+    let body;
+    try {
+      body = JSON.parse(raw.toString("utf8"));
+    } catch {
+      send(res, 400, { error: "bad_request" }, req);
+      return;
+    }
+    try {
+      const kind = url.pathname.slice("/shield/".length);
+      const result = await shieldProxy.proxy(kind, body);
+      send(res, 200, result, req);
+    } catch (error) {
+      send(res, 400, { error: error.message || "shield_failed" }, req);
+    }
+    return;
+  }
 
   if (req.method !== "POST" || (url.pathname !== "/prove" && url.pathname !== "/relay")) {
     send(res, 404, { error: "not_found" }, req);

@@ -14,6 +14,10 @@ const FORBIDDEN_KEYS = [
   "api_key",
   "apiKey",
   "ONE_CLICK_API_KEY",
+  "phrase",
+  "recovery_phrase",
+  "recoveryPhrase",
+  "seed",
 ];
 
 const FORBIDDEN_TEXT = [

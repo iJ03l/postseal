@@ -24,6 +24,7 @@ export const STEPS = [
   "prove",
   "claim",
   "payout",
+  "shield",
   "private_leg",
   "refund",
   "attestation",
@@ -216,6 +217,21 @@ export async function verifyReceipt(receipt, options) {
     deployedHash = sha256Hex(codeBytes);
     if (deployedHash !== receipt.code_hash) {
       steps.code_hash = step("FAILED", "deployed code hash does not match the receipt");
+    } else if (receipt.google_contract_id) {
+      const googleCode = await rpcCall(
+        rpcUrl,
+        "query",
+        { request_type: "view_code", finality: "final", account_id: receipt.google_contract_id },
+        fetchImpl,
+      );
+      const googleHash = sha256Hex(Buffer.from(googleCode.code_base64, "base64"));
+      if (receipt.google_code_hash && receipt.google_code_hash !== googleHash) {
+        steps.code_hash = step("FAILED", "google registry code hash does not match the receipt");
+      } else if (googleHash !== deployedHash) {
+        steps.code_hash = step("FAILED", "rogue-key contract code hash does not match the escrow code hash");
+      } else {
+        steps.code_hash = step("REAL", `deployed code hash ${deployedHash}; rogue-key contract uses the same hash`);
+      }
     } else {
       steps.code_hash = step("REAL", `deployed code hash ${deployedHash}`);
     }
@@ -456,6 +472,22 @@ export async function verifyReceipt(receipt, options) {
     steps.payout = step("FAILED", String(error.message || error));
   }
 
+  const shield = receipt.shield || null;
+  if (!shield) {
+    steps.shield = step("NOT RUN", "receipt has no shield step");
+  } else if (shield.simulated || shield.mock || /SIMULATED|mock/i.test(String(shield.label || ""))) {
+    steps.shield = step("SIMULATED", "shield evidence is a mock 1Click route, not Confidential Intents");
+  } else if (receipt.network !== "mainnet") {
+    steps.shield = step("NOT RUN", "a live confidential shield needs mainnet intents and 1Click");
+  } else if (shield.status !== "SUCCESS") {
+    steps.shield = step("FAILED", `shield status is ${shield.status || "missing"}`);
+  } else {
+    steps.shield = step(
+      "NOT RUN",
+      "1Click SUCCESS is not a public-chain proof of the confidential credit. The recipient must read their own confidential balance.",
+    );
+  }
+
   steps.private_leg = step(
     "NOT RUN",
     "the private leg cannot be confirmed from public chain data. The recipient must authenticate and read their own confidential balance before and after, or check 1Click status plus that read. Trust for that step: the recipient, and the confidential ledger operators. This checker never reports the private leg as verified on chain.",
@@ -624,7 +656,9 @@ export async function verifyReceipt(receipt, options) {
   if (simulatedCode) {
     notes.push("deployed code is a test-fakes build");
     if (steps.code_hash?.status === "REAL") {
-      steps.code_hash = step("SIMULATED", "deployed code is a test-fakes build");
+      const prior = steps.code_hash.detail || "";
+      const sameHash = prior.includes("same hash") ? `${prior}. ` : "";
+      steps.code_hash = step("SIMULATED", `${sameHash}deployed code is a test-fakes build`);
     }
   }
 

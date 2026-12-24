@@ -148,7 +148,7 @@ async fn confidential_setup(prefix: &str) -> anyhow::Result<Setup> {
         .into_result()?;
     escrow
         .call(escrow.id(), "prepare_payout")
-        .deposit(NearToken::from_millinear(2))
+        .deposit(NearToken::from_yoctonear(1_250_000_000_000_000_000_000))
         .max_gas()
         .transact()
         .await?
@@ -405,6 +405,11 @@ async fn mock_failed_deposit_sender_cannot_refund_ahead_of_the_recipient() -> an
     assert!(
         early.is_failure(),
         "sender must not refund a failed payout while the recipient window is open"
+    );
+    let early_text = format!("{:?} {:?}", early.failures(), early.logs());
+    assert!(
+        early_text.contains("recipient recovery window is still open"),
+        "early refund must log the recovery window: {early_text}"
     );
 
     // A panicking mock reverts its own flag, so the test ends the simulated outage.

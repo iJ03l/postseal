@@ -224,6 +224,43 @@ async fn sandbox_google_claim_refund_and_negative_paths() -> anyhow::Result<()> 
         .transact()
         .await?;
     assert!(redirected.is_failure(), "changed payout destination must fail");
+    let redirected_text = format!("{:?} {:?}", redirected.failures(), redirected.logs());
+    assert!(
+        redirected_text.contains("payout destination does not match this claim"),
+        "changed payout must name the payout destination: {redirected_text}"
+    );
+
+    let other_commitment = hex::encode(claim_commitment(&[9u8; 32], "other@gmail.com"));
+    let expiry3 = worker.view_block().await?.timestamp() + 60_000_000_000;
+    let created3 = sender
+        .call(escrow.id(), "create_claim")
+        .args_json(json!({
+            "commitment_hex": other_commitment,
+            "expiry_ns": expiry3.to_string(),
+            "audience": AUD,
+        }))
+        .deposit(NearToken::from_near(1))
+        .transact()
+        .await?
+        .into_result()?;
+    let claim_id3: u64 = created3.json()?;
+    let wrong_account = claimer
+        .call(escrow.id(), "claim")
+        .args_json(json!({
+            "claim_id": claim_id3.to_string(),
+            "payout_account": PAYOUT,
+            "proof": fixture["proof"],
+            "public_inputs": fixture["public_inputs"],
+        }))
+        .max_gas()
+        .transact()
+        .await?;
+    assert!(wrong_account.is_failure(), "wrong Google account must fail");
+    let wrong_account_text = format!("{:?} {:?}", wrong_account.failures(), wrong_account.logs());
+    assert!(
+        wrong_account_text.contains("email commitment does not match this claim"),
+        "wrong Google account must name the email commitment: {wrong_account_text}"
+    );
 
     worker.fast_forward(20).await?;
     let refund = sender
@@ -359,6 +396,11 @@ async fn sandbox_malicious_app_audience_cannot_steal_claim() -> anyhow::Result<(
     assert!(
         stolen.is_failure(),
         "a proof for the shared audience must not pay a claim pinned to another audience"
+    );
+    let stolen_text = format!("{:?} {:?}", stolen.failures(), stolen.logs());
+    assert!(
+        stolen_text.contains("client ID does not match this claim"),
+        "wrong client ID must name the client ID: {stolen_text}"
     );
 
     // A proof whose public audience hash is rewritten to the malicious

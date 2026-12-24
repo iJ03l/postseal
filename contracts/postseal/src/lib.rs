@@ -71,10 +71,10 @@ const STEP_UNWRAP: &str = "unwrap";
 const STEP_WITHDRAW: &str = "withdraw";
 const YOCTO: NearToken = NearToken::from_yoctonear(1);
 const WRAP_GAS: Gas = Gas::from_tgas(20);
-const DEPOSIT_GAS: Gas = Gas::from_tgas(100);
+const DEPOSIT_GAS: Gas = Gas::from_tgas(40);
 const SHIELD_GAS: Gas = Gas::from_tgas(40);
 const WITHDRAW_GAS: Gas = Gas::from_tgas(80);
-const CALLBACK_GAS: Gas = Gas::from_tgas(30);
+const CALLBACK_GAS: Gas = Gas::from_tgas(20);
 const STORAGE_GAS: Gas = Gas::from_tgas(15);
 
 #[near(serializers = [json, borsh])]
@@ -635,6 +635,18 @@ impl Postseal {
             &public_inputs,
         );
         require(
+            public_inputs[18] == expected[18] && public_inputs[19] == expected[19],
+            "email commitment does not match this claim",
+        );
+        require(
+            public_inputs[20] == expected[20] && public_inputs[21] == expected[21],
+            "client ID does not match this claim",
+        );
+        require(
+            public_inputs[22] == expected[22] && public_inputs[23] == expected[23],
+            "payout destination does not match this claim",
+        );
+        require(
             public_inputs == expected,
             "public inputs do not match this claim",
         );
@@ -644,10 +656,10 @@ impl Postseal {
         );
 
         if self.payout_route == PAYOUT_CONFIDENTIAL {
-            assert!(self.wrap_registered, "call prepare_payout before the first claim");
-            assert!(
+            require(self.wrap_registered, "call prepare_payout before the first claim");
+            require(
                 env::account_balance().as_yoctonear() > record.amount.0.saturating_add(2),
-                "contract needs spare yoctoNEAR for wrap and intents calls"
+                "contract needs spare yoctoNEAR for wrap and intents calls",
             );
         }
 
@@ -670,13 +682,17 @@ impl Postseal {
     /// Resume a failed payout. A paid claim cannot be paid again.
     pub fn retry_payout(&mut self, claim_id: U64) {
         let claim_id = claim_id.0;
-        let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
-        assert_eq!(
-            record.payout_status, STATUS_FAILED,
-            "only a failed payout can be retried"
+        let mut record = self
+            .claims
+            .get(&claim_id)
+            .cloned()
+            .unwrap_or_else(|| fail("unknown claim"));
+        require(
+            record.payout_status == STATUS_FAILED,
+            "only a failed payout can be retried",
         );
-        assert!(!record.claimed, "already claimed");
-        assert!(!record.refunded, "already refunded");
+        require(!record.claimed, "already claimed");
+        require(!record.refunded, "already refunded");
         record.payout_attempt = record.payout_attempt.saturating_add(1);
         record.payout_status = STATUS_PAYING.to_string();
         self.start_payout(claim_id, &mut record);
@@ -686,10 +702,14 @@ impl Postseal {
     /// Send a failed payout to the bound recipient as a public balance.
     pub fn recover_to_recipient(&mut self, claim_id: U64) {
         let claim_id = claim_id.0;
-        let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
-        assert_eq!(
-            record.payout_status, STATUS_FAILED,
-            "only a failed payout can be recovered"
+        let mut record = self
+            .claims
+            .get(&claim_id)
+            .cloned()
+            .unwrap_or_else(|| fail("unknown claim"));
+        require(
+            record.payout_status == STATUS_FAILED,
+            "only a failed payout can be recovered",
         );
         let recipient = record
             .payout_account
@@ -705,23 +725,26 @@ impl Postseal {
     /// The recipient keeps priority until the recovery window ends.
     pub fn refund_failed_payout(&mut self, claim_id: U64) {
         let claim_id = claim_id.0;
-        let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
-        assert_eq!(
-            env::predecessor_account_id(),
-            record.sender,
-            "only sender can refund"
+        let mut record = self
+            .claims
+            .get(&claim_id)
+            .cloned()
+            .unwrap_or_else(|| fail("unknown claim"));
+        require(
+            env::predecessor_account_id() == record.sender,
+            "only sender can refund",
         );
-        assert_eq!(
-            record.payout_status, STATUS_FAILED,
-            "only a failed payout can be refunded this way"
+        require(
+            record.payout_status == STATUS_FAILED,
+            "only a failed payout can be refunded this way",
         );
-        assert!(
+        require(
             env::block_timestamp()
                 >= record
                     .payout_failed_at_ns
                     .0
                     .saturating_add(self.recipient_recovery_ns),
-            "recipient recovery window is still open"
+            "recipient recovery window is still open",
         );
         record.payout_status = STATUS_REFUNDING.to_string();
         record.payout_attempt = record.payout_attempt.saturating_add(1);

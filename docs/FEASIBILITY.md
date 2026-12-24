@@ -20,7 +20,7 @@ The Circom path uses [zkemail/zk-jwt](https://github.com/zkemail/zk-jwt) `JWTVer
 
 Off-chain synthetic JWT checks passed for a valid token and failed for a wrong email, wrong audience, expired token, tampered signature, unverified email, and a changed payout destination.
 
-The Noir circuit verified a synthetic RS256 token and constrained issuer, audience, nonce, `email_verified`, expiry, and a salted email commitment. The nonce is `hex(sha256("postseal-payout-v1" || claim_id || ":" || payout))`, so a copied token cannot be pointed at another claim or payout. Witness solving rejected the same negative cases. Barretenberg produced an UltraHonk proof and verified it off chain. UltraHonk proofs are not verified by the NEAR pairing host functions. The Noir proof was not submitted to a NEAR contract.
+The Noir circuit verified a synthetic RS256 token and constrained issuer, audience, nonce, `email_verified`, expiry, and a salted email commitment. The nonce is `hex(sha256("postseal-payout-v1" || claim_id || ":" || payout))`, so a copied token cannot be pointed at another claim or payout. Witness solving rejected the same negative cases. Barretenberg produced an UltraHonk proof and verified it off chain. A later measurement submitted a small compatible UltraHonk proof to a NEAR sandbox verifier. That proof verified. This claim circuit cannot use that path today. See `docs/CEREMONY.md`.
 
 NEAR exposes `alt_bn128_g1_sum`, `alt_bn128_g1_multiexp`, and `alt_bn128_pairing_check`. A Groth16 verifier using those host functions was deployed in a local sandbox. An opening proof for the salted commitment, bound to claim id, payout, and expiry, verified on chain. The claim paid into a simulated shield. A second claim of the same id failed. Replaying that proof onto a new claim failed. Changing the payout destination failed. After expiry, the sender refund succeeded. That earlier on-chain claim path used the opening proof. It did not verify a Google signature. The later testnet run replaced that path with the claim proof.
 
@@ -100,7 +100,7 @@ Native NEAR is not deposited directly. The token must be wrapped, then `ft_trans
 
 Users do not need a named NEAR account. An implicit account id is derived from a public key: 64 hex characters for Ed25519, or `0x` plus 40 hex characters for ECDSA. The recipient still needs that key before the credited balance can be moved. "No wallet yet" means no pre-existing named account, not the absence of a key at claim time.
 
-Confidential balances live on a private chain described as FAR, contract `intents.far`. FAR has no public RPC. Official docs describe that privacy as restricted access. FAR operators can read confidential state. Shielding is a transfer on public `intents.near` to treasury `51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a75e313e41665de7cbe`, with a memo naming the recipient. The private bridge then mints the matching confidential balance. Unshielding burns that balance and releases funds from the treasury on the public chain.
+Confidential balances live on a private chain described as FAR, contract `intents.far`. FAR has no public RPC. Official docs describe that privacy as restricted access. FAR operators can read confidential state. Shielding is a transfer on public `intents.near` to treasury `51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a75e313e41665de7cbe`. The confidential liquidity page says the memo names the recipient. The confidential example page says that memo is encrypted for the bridge. The private bridge then mints the matching confidential balance. Unshielding burns that balance and releases funds from the treasury on the public chain.
 
 A contract that holds wNEAR can deposit by calling `ft_transfer_call`. Moving the resulting `intents.near` balance can be done with a signed intent, or with a direct `mt_transfer` transaction as described in the verifier docs. This run did not execute either call on mainnet.
 
@@ -113,11 +113,11 @@ A contract that holds wNEAR can deposit by calling `ft_transfer_call`. Moving th
 | Escrow lock | Sender account, amount, commitment, expiry, time | Email, if the commitment is salted and the salt stays off chain |
 | Claim | Claim id, payout account id, time | Email, if the proof hides it |
 | Deposit to `intents.near` | Token contract, amount, credited account | Email |
-| Shield | Sender or predecessor, treasury, amount, memo naming the recipient, time | Confidential balance after the mint |
+| Shield | Sender or predecessor, treasury, amount, encrypted memo, time | Confidential recipient in plaintext, and the confidential balance after the mint |
 | Later confidential transfer | Nothing on public NEAR, per the FAR description | FAR operators can still read it |
 | Unshield | Treasury release, public recipient, amount, time | |
 
-The shield memo names the recipient account. Confidential Intents hide later activity on FAR. They do not hide the public shield itself. The email stays off chain only if the claim proof does not publish it and the payout account is not otherwise linked to the email.
+The confidential example docs say the shield memo is `base64(version 0x01 || ephemeral public key 32 bytes || nonce 24 bytes || NaCl box ciphertext)` encrypted to the bridge key. The confidential recipient is not plaintext in that memo. The public shield itself stays visible. The claim path shields the fresh payout account to itself, so the public credit still names that account. The email stays off chain only if the claim proof does not publish it and the payout account is not otherwise linked to the email.
 
 ### What was built
 

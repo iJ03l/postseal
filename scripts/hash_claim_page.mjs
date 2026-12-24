@@ -11,6 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "web");
 const files = [
   "claim.html",
   "claim.js",
+  "shield.js",
   "vendor/dcap-qvl-web.js",
   "vendor/dcap-qvl-web_bg.wasm",
 ];

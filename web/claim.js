@@ -1,3 +1,12 @@
+import {
+  accountFromPhrase,
+  claimPageState,
+  createFreshPayout,
+  loadResume,
+  runShield,
+  saveResume,
+} from "./shield.js";
+
 const statusEl = document.getElementById("status");
 const metaEl = document.getElementById("claim-meta");
 const appNameEl = document.getElementById("app-name");
@@ -5,6 +14,7 @@ const payoutEl = document.getElementById("payout");
 const payoutConfirmEl = document.getElementById("payout-confirm");
 const testLabel = document.getElementById("test-label");
 const privacyNote = document.getElementById("privacy-note");
+const recoveryEl = document.getElementById("recovery");
 
 function setStatus(text) {
   statusEl.textContent = text;
@@ -199,7 +209,7 @@ async function verifyAttestation(config) {
   const collateral = await qvl.js_get_collateral(config.pccsUrl, fromHex(att.quote));
   const verdict = qvl.js_verify(fromHex(att.quote), collateral, BigInt(Math.floor(Date.now() / 1000)));
   if (!verdict || verdict.status !== "UpToDate") throw new Error("quote verification failed");
-  privacyNote.textContent = "The email is processed in sealed hardware. This page checked the attestation before sending the token. The enclave does not store the email or the ID token. The payment is not fully invisible. The claim id, payout account, amount, and time are public on NEAR.";
+  privacyNote.textContent = "The email is processed in sealed hardware. This page checked the attestation before sending the token. The enclave does not store the email or the ID token. The payment is not fully invisible. The claim id, the fresh payout account, the amount, and the time stay public. After the public credit, this page moves the balance to the confidential account. The shield memo is encrypted, so the confidential recipient is not plaintext in that memo. This page shields the fresh account to itself, so the public credit still names that account. Amount, timing, the sender, and the fresh account still link the payment.";
   return att;
 }
 
@@ -207,18 +217,62 @@ async function checkPageHashes() {
   const manifest = await fetch("./claim-build.json").then((response) => response.json());
   for (const [file, expected] of Object.entries(manifest.files || {})) {
     const bytes = await fetch(`./${file}`).then((response) => response.arrayBuffer());
-    const digest = hex(await crypto.subtle.digest("SHA-256", bytes));
+    const digest = hex(await sha256(bytes));
     if (digest !== expected) throw new Error(`claim page file ${file} does not match the published hash`);
   }
 }
 
-async function freshPayoutAccount() {
-  const key = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
-  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key.publicKey));
-  const secret = new Uint8Array(await crypto.subtle.exportKey("pkcs8", key.privateKey));
-  const account = hex(raw);
-  localStorage.setItem(`postseal-payout-${account}`, hex(secret));
-  return { account, secret: hex(secret) };
+let activePayout = null;
+
+async function freshPayoutAccount(claimId, salt) {
+  const created = await createFreshPayout();
+  activePayout = created;
+  if (claimId && salt) {
+    await saveResume(claimId, salt, {
+      phrase: created.phrase,
+      payoutAccount: created.account,
+    });
+  }
+  return created;
+}
+
+async function finishPublicClaim(config, claimId, salt, payout, amount, txHash) {
+  setStatus(`Claimed publicly. Transaction ${txHash || ""}. Moving to private.`);
+  if (!activePayout || activePayout.account !== payout) {
+    const resume = await loadResume(claimId, salt);
+    if (resume?.phrase) activePayout = await accountFromPhrase(resume.phrase);
+  }
+  if (!activePayout || activePayout.account !== payout) {
+    setStatus("Claimed publicly. Restore the recovery phrase to move this balance to private.");
+    return;
+  }
+  try {
+    const resume = await loadResume(claimId, salt);
+    const shielded = await runShield({
+      apiOrigin: config.apiOrigin,
+      claimId,
+      saltHex: salt,
+      payoutAccount: payout,
+      amount,
+      recipient: payout,
+      privateKey: activePayout.key,
+      resume,
+    });
+    const confirmed = Boolean(shielded.confidentialBalanceConfirmed);
+    const state = claimPageState({
+      claimedPublicly: true,
+      oneClickStatus: shielded.status,
+      confidentialBalanceConfirmed: confirmed,
+    });
+    if (state === "private") {
+      const label = shielded.simulated ? " SIMULATED mock shield, not Confidential Intents." : "";
+      setStatus(`Private. The recipient confidential balance read confirmed the credit.${label}`);
+      return;
+    }
+    setStatus("Moving to private. The payment stays public until the shield succeeds and your confidential balance read confirms it.");
+  } catch (error) {
+    setStatus(`Claimed publicly. The move to private failed: ${error.message || error}. The balance stays on the payout account. Retry is safe.`);
+  }
 }
 
 async function main() {
@@ -228,16 +282,35 @@ async function main() {
     setStatus(String(error.message || error));
     return;
   }
+  const paramsEarly = query();
+  const claimIdEarly = paramsEarly.get("claim_id");
+  const saltEarly = paramsEarly.get("salt");
   const freshButton = document.getElementById("fresh-account");
   if (freshButton) {
     freshButton.addEventListener("click", async () => {
       try {
-        const created = await freshPayoutAccount();
+        const created = await freshPayoutAccount(claimIdEarly, saltEarly);
         payoutEl.value = created.account;
-        document.getElementById("fresh-account-note").textContent =
-          `Fresh payout account ${created.account}. Save this secret key now: ${created.secret}`;
+        recoveryEl.textContent = `Recovery phrase, write these 16 words down:\n${created.phrase}`;
+        setStatus("Fresh payout account created. Write down the recovery phrase.");
       } catch {
         setStatus("This browser could not create a fresh payout account. Enter an account you control.");
+      }
+    });
+  }
+  const recoverButton = document.getElementById("recover-account");
+  if (recoverButton) {
+    recoverButton.addEventListener("click", async () => {
+      try {
+        const restored = await accountFromPhrase(document.getElementById("recover-phrase").value);
+        activePayout = restored;
+        payoutEl.value = restored.account;
+        if (claimIdEarly && saltEarly) {
+          await saveResume(claimIdEarly, saltEarly, { phrase: restored.phrase, payoutAccount: restored.account });
+        }
+        setStatus("Payout account restored from the recovery phrase.");
+      } catch (error) {
+        setStatus(String(error.message || error));
       }
     });
   }
@@ -287,7 +360,12 @@ async function main() {
     return;
   }
   if (state === "already claimed") {
-    setStatus("Already claimed.");
+    const resume = salt && claimId ? await loadResume(claimId, salt) : null;
+    if (resume?.phrase) {
+      activePayout = await accountFromPhrase(resume.phrase);
+      payoutEl.value = resume.payoutAccount || activePayout.account;
+    }
+    await finishPublicClaim(config, claimId, salt, record.payout_account, String(record.amount?.["0"] ?? record.amount), "");
     return;
   }
   if (state === "paying") {
@@ -307,7 +385,19 @@ async function main() {
     return;
   }
 
-  setStatus("Enter the payout account, then sign in with Google.");
+  if (claimId && salt) {
+    const resume = await loadResume(claimId, salt);
+    if (resume?.phrase) {
+      activePayout = await accountFromPhrase(resume.phrase);
+      payoutEl.value = activePayout.account;
+      recoveryEl.textContent = "This browser restored the payout account from the saved recovery phrase.";
+    } else if (!payoutEl.value) {
+      const created = await freshPayoutAccount(claimId, salt);
+      payoutEl.value = created.account;
+      recoveryEl.textContent = `Recovery phrase, write these 16 words down:\n${created.phrase}`;
+    }
+  }
+  setStatus("Check the payout account, then sign in with Google.");
   const startButton = document.createElement("button");
   startButton.type = "button";
   startButton.textContent = "Continue to Google sign-in";
@@ -386,9 +476,17 @@ async function main() {
             setStatus("The claim was not paid.");
             return;
           }
-          const after = claimState(await viewClaim(config, claimId));
+          const claimedRecord = await viewClaim(config, claimId);
+          const after = claimState(claimedRecord);
           if (after === "already claimed") {
-            setStatus(`Paid. Transaction ${relayBody.transaction_hash}.`);
+            await finishPublicClaim(
+              config,
+              claimId,
+              salt,
+              payout,
+              String(claimedRecord.amount?.["0"] ?? claimedRecord.amount),
+              relayBody.transaction_hash,
+            );
             return;
           }
           if (after === "paying") {
