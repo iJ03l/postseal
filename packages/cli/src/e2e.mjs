@@ -336,7 +336,7 @@ export async function runE2e(options) {
     claim_id: String(wrongAccountId),
     payout_account: payout,
     salt_hex: salt.toString("hex"),
-    commitment_hex: commitmentHex(salt, email),
+    commitment_hex: commitmentHex(salt, "other@gmail.com"),
   });
   const wrongProved = await fetch(`${proverUrl}/prove`, {
     method: "POST",
@@ -344,7 +344,7 @@ export async function runE2e(options) {
     body: JSON.stringify({ envelope: wrongEnvelope }),
   });
   const wrongProof = await wrongProved.json();
-  if (!wrongProved.ok) throw new Error("wrong-account proof failed");
+  if (!wrongProved.ok) throw new Error(`wrong-account proof failed: ${wrongProof.error || wrongProved.status}`);
   await expectFail(
     "wrong-google-account",
     sender.account,
