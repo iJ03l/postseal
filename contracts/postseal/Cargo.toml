@@ -8,6 +8,10 @@ description = "Email claim escrow with a Groth16 verifier interface"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = []
+test-fakes = []
+
 [dependencies]
 near-sdk = "5.29.1"
 hex = "0.4"

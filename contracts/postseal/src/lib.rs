@@ -21,6 +21,14 @@ use near_sdk::{env, near, AccountId, Gas, NearToken, PanicOnDefault, Promise};
 const DOMAIN_PAYOUT: &[u8] = b"postseal-payout-v1";
 const REGISTRY_GOOGLE: &str = "google";
 const REGISTRY_SYNTHETIC: &str = "synthetic-test";
+const PAYOUT_CONFIDENTIAL: &str = "confidential-intents";
+const PAYOUT_PUBLIC: &str = "public-near";
+const PAYOUT_MOCK: &str = "mock-shield";
+const BUILD_KIND: &str = if cfg!(feature = "test-fakes") {
+    "test-fakes"
+} else {
+    "production"
+};
 const RSA_LIMBS: usize = 17;
 const RSA_LIMB_BITS: usize = 121;
 const CLAIM_PUBLIC_INPUTS: usize = 25;
@@ -52,6 +60,8 @@ pub struct Postseal {
     registry_kind: String,
     moduli_hex: Vec<String>,
     audience: String,
+    payout_route: String,
+    payout_operator: Option<AccountId>,
 }
 
 #[near]
@@ -65,11 +75,23 @@ impl Postseal {
         audience: String,
         registry_kind: String,
         moduli_hex: Vec<String>,
+        payout_route: Option<String>,
+        payout_operator: Option<AccountId>,
     ) -> Self {
         assert!(
             registry_kind == REGISTRY_GOOGLE || registry_kind == REGISTRY_SYNTHETIC,
             "registry kind must be google or synthetic-test"
         );
+        if !cfg!(feature = "test-fakes") {
+            assert_eq!(
+                registry_kind, REGISTRY_GOOGLE,
+                "production build accepts only a google registry"
+            );
+            assert!(
+                mock_intents.is_none(),
+                "production build rejects mock intents"
+            );
+        }
         assert!(!audience.is_empty(), "audience required");
         assert!(
             audience.len() <= MAX_AUDIENCE_LEN,
@@ -78,6 +100,43 @@ impl Postseal {
         assert!(!moduli_hex.is_empty(), "at least one RSA modulus required");
         for modulus in &moduli_hex {
             assert_modulus_hex(modulus);
+        }
+        let payout_route = payout_route.unwrap_or_else(|| {
+            if cfg!(feature = "test-fakes") {
+                if mock_intents.is_some() {
+                    PAYOUT_MOCK.to_string()
+                } else {
+                    PAYOUT_PUBLIC.to_string()
+                }
+            } else {
+                PAYOUT_CONFIDENTIAL.to_string()
+            }
+        });
+        if !cfg!(feature = "test-fakes") {
+            assert_eq!(
+                payout_route, PAYOUT_CONFIDENTIAL,
+                "production build requires confidential-intents payout"
+            );
+            assert!(
+                payout_operator.is_some(),
+                "production build requires a payout operator"
+            );
+        } else {
+            assert!(
+                payout_route == PAYOUT_CONFIDENTIAL
+                    || payout_route == PAYOUT_PUBLIC
+                    || payout_route == PAYOUT_MOCK,
+                "unknown payout route"
+            );
+            if payout_route == PAYOUT_MOCK {
+                assert!(mock_intents.is_some(), "mock-shield requires mock_intents");
+            }
+            if payout_route == PAYOUT_CONFIDENTIAL {
+                assert!(
+                    payout_operator.is_some(),
+                    "confidential-intents requires a payout operator"
+                );
+            }
         }
         Self {
             owner,
@@ -90,6 +149,8 @@ impl Postseal {
             registry_kind,
             moduli_hex,
             audience,
+            payout_route,
+            payout_operator,
         }
     }
 
@@ -139,6 +200,18 @@ impl Postseal {
 
     pub fn audience(&self) -> String {
         self.audience.clone()
+    }
+
+    pub fn build_kind(&self) -> String {
+        BUILD_KIND.to_string()
+    }
+
+    pub fn payout_route(&self) -> String {
+        self.payout_route.clone()
+    }
+
+    pub fn payout_operator(&self) -> Option<AccountId> {
+        self.payout_operator.clone()
     }
 
     #[payable]
@@ -237,7 +310,11 @@ impl Postseal {
         );
 
         let amount = NearToken::from_yoctonear(record.amount.0);
-        if let Some(mock) = self.mock_intents.clone() {
+        if self.payout_route == PAYOUT_MOCK {
+            let mock = self
+                .mock_intents
+                .clone()
+                .expect("mock-shield requires mock_intents");
             let _ = Promise::new(mock).function_call(
                 "shield".to_string(),
                 serde_json::json!({
@@ -249,6 +326,14 @@ impl Postseal {
                 amount,
                 Gas::from_tgas(40),
             );
+        } else if self.payout_route == PAYOUT_CONFIDENTIAL {
+            let operator = self
+                .payout_operator
+                .clone()
+                .expect("confidential-intents requires a payout operator");
+            // The operator wraps, deposits to intents.near, and shields to the
+            // payout account. This transfer is not itself the shield.
+            let _ = Promise::new(operator).transfer(amount);
         } else {
             let _ = Promise::new(payout_account).transfer(amount);
         }

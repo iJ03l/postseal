@@ -1,0 +1,146 @@
+use near_workspaces::types::NearToken;
+use serde_json::json;
+
+fn wasm(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/../../target/wasm32-unknown-unknown/release/{}.wasm",
+        env!("CARGO_MANIFEST_DIR"),
+        name
+    );
+    std::fs::read(&path).unwrap_or_else(|_| panic!("missing wasm {path}; build contracts first"))
+}
+
+fn dummy_vk() -> serde_json::Value {
+    json!({
+        "alfa1": { "x": "1", "y": "2" },
+        "beta2": { "x": ["1", "2"], "y": ["3", "4"] },
+        "gamma2": { "x": ["1", "2"], "y": ["3", "4"] },
+        "delta2": { "x": ["1", "2"], "y": ["3", "4"] },
+        "ic": [{ "x": "1", "y": "2" }]
+    })
+}
+
+#[tokio::test]
+async fn production_wasm_rejects_synthetic_registry_and_mock_intents() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let escrow = root
+        .create_subaccount("prodclosed")
+        .initial_balance(NearToken::from_near(10))
+        .transact()
+        .await?
+        .into_result()?;
+    escrow
+        .deploy(&wasm("postseal_production"))
+        .await?
+        .into_result()?;
+
+    let synthetic = escrow
+        .call(escrow.id(), "new")
+        .args_json(json!({
+            "owner": root.id(),
+            "key_admin": root.id(),
+            "vk": dummy_vk(),
+            "mock_intents": null,
+            "audience": "synthetic-client.apps.googleusercontent.com",
+            "registry_kind": "synthetic-test",
+            "moduli_hex": ["11".repeat(256)],
+            "payout_route": "confidential-intents",
+            "payout_operator": root.id(),
+        }))
+        .transact()
+        .await?;
+    assert!(
+        synthetic.is_failure(),
+        "production wasm must reject a synthetic-test registry"
+    );
+
+    let mock = escrow
+        .call(escrow.id(), "new")
+        .args_json(json!({
+            "owner": root.id(),
+            "key_admin": root.id(),
+            "vk": dummy_vk(),
+            "mock_intents": root.id(),
+            "audience": "synthetic-client.apps.googleusercontent.com",
+            "registry_kind": "google",
+            "moduli_hex": ["11".repeat(256)],
+            "payout_route": "mock-shield",
+            "payout_operator": root.id(),
+        }))
+        .transact()
+        .await?;
+    assert!(
+        mock.is_failure(),
+        "production wasm must reject mock intents"
+    );
+
+    let missing_operator = escrow
+        .call(escrow.id(), "new")
+        .args_json(json!({
+            "owner": root.id(),
+            "key_admin": root.id(),
+            "vk": dummy_vk(),
+            "mock_intents": null,
+            "audience": "505758361748-2j8jivi15qv24miqkq59c1gb27mujldc.apps.googleusercontent.com",
+            "registry_kind": "google",
+            "moduli_hex": ["11".repeat(256)],
+            "payout_route": "confidential-intents",
+            "payout_operator": null,
+        }))
+        .transact()
+        .await?;
+    assert!(
+        missing_operator.is_failure(),
+        "production wasm must reject a missing payout operator"
+    );
+
+    let public_route = escrow
+        .call(escrow.id(), "new")
+        .args_json(json!({
+            "owner": root.id(),
+            "key_admin": root.id(),
+            "vk": dummy_vk(),
+            "mock_intents": null,
+            "audience": "505758361748-2j8jivi15qv24miqkq59c1gb27mujldc.apps.googleusercontent.com",
+            "registry_kind": "google",
+            "moduli_hex": ["11".repeat(256)],
+            "payout_route": "public-near",
+            "payout_operator": root.id(),
+        }))
+        .transact()
+        .await?;
+    assert!(
+        public_route.is_failure(),
+        "production wasm must reject a public-near payout route"
+    );
+
+    escrow
+        .call(escrow.id(), "new")
+        .args_json(json!({
+            "owner": root.id(),
+            "key_admin": root.id(),
+            "vk": dummy_vk(),
+            "mock_intents": null,
+            "audience": "505758361748-2j8jivi15qv24miqkq59c1gb27mujldc.apps.googleusercontent.com",
+            "registry_kind": "google",
+            "moduli_hex": ["11".repeat(256)],
+            "payout_route": "confidential-intents",
+            "payout_operator": root.id(),
+        }))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let kind: String = escrow
+        .view(escrow.id(), "build_kind")
+        .await?
+        .json()?;
+    assert_eq!(kind, "production");
+    let route: String = escrow
+        .view(escrow.id(), "payout_route")
+        .await?
+        .json()?;
+    assert_eq!(route, "confidential-intents");
+    Ok(())
+}
