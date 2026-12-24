@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export type ClaimStatusEvent = {
   claim_id: string;
-  state: "open" | "expired" | "claimed" | "refunded" | "missing";
+  state: "open" | "expired" | "claimed" | "refunded" | "missing" | "paying" | "payout_failed" | "recovered";
   amount: string;
   sender: string;
   audience: string;

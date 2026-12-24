@@ -9,7 +9,7 @@ postseal is an SDK plus a sealed-server image for paying a Gmail or Google Works
 [![Intel TDX](https://img.shields.io/badge/Intel_TDX-dstack-0071C5?style=flat-square)](docs/TEE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
-> **Status:** unaudited. First commit **23 Dec 2026**. Testnet claims used a synthetic token, the dstack simulator, and a mock payout. A real Google login, real TDX hardware, and a live Confidential Intents payout have not been run.
+> **Status:** unaudited. First commit **23 Dec 2026**. Testnet claims used a synthetic token, the dstack simulator, and a mock payout. The contract now pays a claim itself. A real Google login, real TDX hardware, and a live Confidential Intents payout have not been run.
 
 ---
 
@@ -74,7 +74,9 @@ A sender who wants to pay an email address usually needs the recipient to alread
 - **Salted email commitment:** the sender locks funds against `sha256` of a domain tag, a 32-byte salt, and the normalized email. The salt stays in the claim link. The chain stores the commitment, not the email.
 - **Google proof bound to one payout:** the recipient signs in with Google and proves control of that email. The proof nonce is bound to the claim id and one payout account. A proof made for one account cannot pay another.
 - **Audience fixed on the payment:** the Google client ID is stored when the payment is created. A proof for a different app cannot claim it.
+- **Contract payout:** a valid claim stays unpaid until the contract wrap, deposit, and shield succeed. A failed payout can be retried, recovered to the bound recipient, or refunded to the sender.
 - **Refund if nobody claims:** after expiry, only the sender can take the deposit back.
+- **Delayed Google keys:** a new modulus list stays pending, and each payment snapshots the keys that were active when it was created.
 - **Integrator-run server:** the prover is meant to run in the integrator's own TDX machine. The client checks the quote before it sends a Google token.
 
 ### Why NEAR
@@ -108,15 +110,17 @@ The claim proof is a Groth16 proof. NEAR verifies it with the `alt_bn128` host f
                                 │ claim(proof, payout account)
 ┌───────────────────────────────▼────────────────────────────────────┐
 │  Integrator's NEAR contract                                        │
-│  • check the proof, audience, key registry, and payout nonce       │
-│  • today: mark claimed and send the deposit to the payout operator │
+│  • check the proof, audience, key snapshot, and payout nonce       │
+│  • wrap, deposit to itself, and shield                             │
+│  • claim stays unpaid until the shield callback succeeds           │
 │  • refund the sender after expiry if nobody claimed                │
 └───────────────────────────────┬────────────────────────────────────┘
-                                │ operator wrap, deposit, shield
+                                │ wrap, deposit, shield
 ┌───────────────────────────────▼────────────────────────────────────┐
 │  NEAR Intents payout                               [not run live]  │
 │  • wrap.near, then intents.near, then Confidential Intents         │
-│  • testnet runs used a mock shield, not intents.near               │
+│  • local tests used mock wrap and mock intents                     │
+│  • earlier testnet runs used a mock shield, not intents.near       │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -128,26 +132,33 @@ Source: [`contracts/postseal/src/lib.rs`](contracts/postseal/src/lib.rs).
 
 ### Methods
 
-- [`new`](contracts/postseal/src/lib.rs): store the owner, key admin, verifying key, audience, registry kind, moduli, and payout route.
-- [`create_claim`](contracts/postseal/src/lib.rs): lock the attached deposit against a commitment, expiry, and audience.
-- [`claim`](contracts/postseal/src/lib.rs): verify the claim proof and pay the bound payout route.
+- [`new`](contracts/postseal/src/lib.rs): store the owner, key admin, verifying key, audience, registry kind, moduli, payout route, and key delay.
+- [`prepare_payout`](contracts/postseal/src/lib.rs): register the contract on the wrap account before the first confidential claim.
+- [`create_claim`](contracts/postseal/src/lib.rs): lock the attached deposit against a commitment, expiry, audience, and key snapshot.
+- [`claim`](contracts/postseal/src/lib.rs): verify the claim proof and start the bound payout. The claim stays unpaid until the payout succeeds.
+- [`retry_payout`](contracts/postseal/src/lib.rs): resume a failed payout. A paid claim cannot be paid again.
+- [`recover_to_recipient`](contracts/postseal/src/lib.rs): send a failed payout to the bound recipient as a public balance.
+- [`refund_failed_payout`](contracts/postseal/src/lib.rs): return a failed payout to the sender.
 - [`refund`](contracts/postseal/src/lib.rs): return an unclaimed deposit to the sender after expiry.
-- [`set_google_moduli`](contracts/postseal/src/lib.rs): replace the Google RSA moduli. Only `key_admin` can call it, and only on a Google registry.
+- [`set_google_moduli`](contracts/postseal/src/lib.rs): propose Google RSA moduli. Only `key_admin` can call it, and only on a Google registry. The list stays pending until the delay ends.
+- [`activate_google_moduli`](contracts/postseal/src/lib.rs): activate pending Google moduli after the delay.
 - [`set_synthetic_moduli`](contracts/postseal/src/lib.rs): replace the synthetic test moduli. Rejected on a Google registry.
 - [`get_claim`](contracts/postseal/src/lib.rs): return one claim record, or null.
 - [`moduli`](contracts/postseal/src/lib.rs): return the current RSA moduli.
-- [`key_admin`](contracts/postseal/src/lib.rs): return the account that may rotate registry moduli.
+- [`pending_moduli`](contracts/postseal/src/lib.rs): return the Google moduli waiting for activation.
+- [`key_admin`](contracts/postseal/src/lib.rs): return the account that may propose registry moduli.
 - [`owner`](contracts/postseal/src/lib.rs): return the deployment owner.
 - [`audience`](contracts/postseal/src/lib.rs): return the default shared claim audience.
 - [`payout_route`](contracts/postseal/src/lib.rs): return the configured payout route.
-- [`payout_operator`](contracts/postseal/src/lib.rs): return the payout operator, if one was set.
+- [`payout_operator`](contracts/postseal/src/lib.rs): return the payout operator. Production deployments store null.
+- [`verifying_key_locked`](contracts/postseal/src/lib.rs): return true. The verifying key has no setter.
 - [`probe_verify`](contracts/postseal/src/lib.rs): verify a Groth16 proof without paying a claim.
 
 ### State & Proof
 
-- A claim record stores `sender`, `commitment_hex`, `amount`, `expiry_ns`, `claimed`, `refunded`, and `audience`.
+- A claim record stores `sender`, `commitment_hex`, `amount`, `expiry_ns`, `claimed`, `refunded`, `audience`, `payout_status`, `payout_account`, and `allowed_moduli`.
 - The claim proof has 25 public inputs: the public key hash, 17 RSA limbs, the commitment halves, the audience hash halves, the payout nonce halves, and `minExp`.
-- The contract rebuilds the commitment, audience, and payout nonce checks from the stored claim. It accepts a modulus only when that modulus is in the deployment registry.
+- The contract rebuilds the commitment, audience, and payout nonce checks from the stored claim. It accepts a modulus only when that modulus is in the payment key snapshot.
 - The Groth16 verifier is in [`contracts/postseal/src/groth16.rs`](contracts/postseal/src/groth16.rs).
 - The email, the salt, and the ID token are not written to the contract.
 
@@ -155,7 +166,7 @@ Source: [`contracts/postseal/src/lib.rs`](contracts/postseal/src/lib.rs).
 
 ## NEAR Testnet Deployment & Measured Performance
 
-These runs used a synthetic token, a synthetic or Google registry as noted, the dstack simulator, and a mock payout. They are not a Google login, not real TDX, and not Confidential Intents.
+These runs used a synthetic token, a synthetic or Google registry as noted, the dstack simulator, and a mock payout. They measured the earlier audience-pinned contract, before the contract payout rewrite. They are not a Google login, not real TDX, and not Confidential Intents. The current payout path has been tested in the local sandbox with mock wrap and mock intents.
 
 - **Synthetic escrow:** [`postseal-escrow-82b1b85f.testnet`](https://explorer.testnet.near.org/accounts/postseal-escrow-82b1b85f.testnet)
 - **Mock intents:** [`postseal-mock-a2409335.testnet`](https://explorer.testnet.near.org/accounts/postseal-mock-a2409335.testnet)
@@ -185,7 +196,7 @@ Proof time and memory, from [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md) and [
 
 ### Automated Verification
 
-- **Rust unit and sandbox tests:** `./scripts/run_local_tests.sh` builds the contracts and runs the commitment, sandbox claim, and production fail-closed tests. The sandbox claim uses a synthetic proof and a mock shield.
+- **Rust unit and sandbox tests:** `./scripts/run_local_tests.sh` builds the contracts and runs the commitment, sandbox claim, production fail-closed, and payout-and-key tests. The sandbox claim uses a synthetic proof. The payout tests use mock wrap and mock intents. Those mocks are labelled SIMULATED.
 - **SDK tests:** `npm test --prefix packages/core` and `npm test --prefix packages/react`.
 - **Server, CLI, and webhook tests:** `npm test --prefix packages/server`, `npm test --prefix packages/cli`, and `npm test --prefix packages/webhooks`.
 - **Production fail-closed checks:** `node tests/production_fail_closed.mjs`.
@@ -202,9 +213,10 @@ The full list is in [docs/INTEGRATOR.md](docs/INTEGRATOR.md). In short, an integ
 3. A NEAR account that deploys that integrator's own contract.
 4. Current Google RSA moduli.
 5. A Groth16 verifying key from a real ceremony.
-6. A payout operator account.
-7. `ONE_CLICK_API_KEY` for private quotes. Do not commit it.
-8. An RPC URL, CORS origins, a container registry, proving-file URLs, pinned TDX measurements, and a PCCS URL if Intel PCS is not used.
+6. Wrap storage on the contract account, then `prepare_payout` before the first confidential claim.
+7. Deletion of every full access key on the contract account after deploy.
+8. `ONE_CLICK_API_KEY` only if the 1Click fallback is used. Do not commit it.
+9. An RPC URL, CORS origins, a container registry, proving-file URLs, pinned TDX measurements, and a PCCS URL if Intel PCS is not used.
 
 ---
 
@@ -216,7 +228,8 @@ The full list is in [docs/INTEGRATOR.md](docs/INTEGRATOR.md). In short, an integ
 │   └── groth16-jwt/          # Circom Groth16 claim circuit
 ├── contracts/
 │   ├── postseal/             # NEAR escrow and Groth16 verifier
-│   └── mock-intents/         # Local mock shield. Not NEAR Intents
+│   ├── mock-intents/         # Local mock shield. Not NEAR Intents
+│   └── mock-wrap/            # Local mock wrap. Not wrap.near
 ├── crates/
 │   ├── postseal-zk/          # Commitment, JWT helpers, and proof checks
 │   └── feasibility-tests/    # Sandbox and production fail-closed tests
@@ -273,15 +286,14 @@ Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](doc
 - [Sui zkLogin](https://sui.io/zklogin), ephemeral-key and salt design for hiding an OAuth identity.
 - [NEAR Intents docs](https://docs.near-intents.org/), including [Confidential Intents](https://docs.near-intents.org/integration/market-makers/confidential-intents).
 
-Paying an email before the recipient has signed up is not new. Privy and similar wallet services already pregenerate wallets for email addresses. postseal differs in the claim check and the custody path: the chain stores a salted commitment, the claim needs a Google proof bound to one payout account and one audience, and each integrator deploys its own NEAR contract. The private payout is the intended last step. It is not live yet.
+Paying an email before the recipient has signed up is not new. Privy and similar wallet services already pregenerate wallets for email addresses. postseal differs in the claim check and the custody path: the chain stores a salted commitment, the claim needs a Google proof bound to one payout account and one audience, each integrator deploys its own NEAR contract, and the contract itself starts the payout. The live Confidential Intents shield is not run yet.
 
 ---
 
 ## What's Next
 
-- Finish a contract payout that wraps, deposits, and shields without a human operator holding the money.
-- Delay new Google keys, snapshot keys on each payment, and report whether a deployment still has a full access key.
 - Run a real Google login, real TDX attestation, and a live Confidential Intents payout.
+- Confirm that the live bridge accepts the contract shield memo. If it does not, the claim stays recoverable.
 - Replace the single-machine setup keys with a multi-party ceremony.
 - Get an independent review before anyone uses this with other people's money.
 
@@ -289,27 +301,37 @@ Paying an email before the recipient has signed up is not new. Privy and similar
 
 ## Known Limits
 
-Until the payout and key fixes land:
+The contract payout and key controls are in the tree. The live shield is not run yet.
 
-- **On claim, the money goes to a payout operator the integrator controls.** The contract marks the payment claimed and transfers the deposit to that operator. There is no code yet that wraps, deposits, or shields it. The operator can keep the money. The recipient has no recourse, because the claim is already spent.
-- **The integrator can take unclaimed money.** `key_admin` can call `set_google_moduli` with an RSA key it made and then prove any email. Whoever holds a full access key on the contract account can also redeploy the code.
-
-Also:
-
+- **A live Confidential Intents payout has not been run.** The contract wraps, deposits, and calls `mt_transfer` to the treasury. The current code marks the claim paid when that transfer succeeds. The live bridge requires an encrypted memo and can ignore a transfer that already succeeded, so the money can leave while the claim looks paid. Local tests used mock wrap and mock intents, labelled SIMULATED.
+- **`key_admin` can still add a key that works after the delay.** That key can pay only payments created after it is active. A payment snapshots the keys that were active when it was created.
+- **An unlocked contract account can still be redeployed.** Whoever holds a full access key can replace the code. The CLI check reports whether any full access key remains.
 - Not run with a real Google login, real TDX hardware, or a live Confidential Intents payout.
 - The Groth16 keys in this repository come from a single-machine setup, not a multi-party ceremony.
 - No independent security review.
-- Public on chain: the amount, the time, the sender, the payout account, the claim id, the commitment, the audience, and the proof public signals. The shield memo, when a real shield is run, names the recipient account.
+- Public on chain: the amount, the time, the sender, the payout account, the claim id, the commitment, the audience, and the proof public signals. The shield memo names the recipient account.
 - Google only, and only Gmail or Google Workspace addresses. A third-party mailbox is out of scope.
 - A phone browser proof missed the memory target. The working claim path is the server prover.
 - Testnet cannot finish Confidential Intents, because `intents.near` is mainnet only.
+
+### Trust
+
+| Party | Can see | Can take | Can block |
+| --- | --- | --- | --- |
+| Sender | The email they typed, the claim-link salt, and the public chain fields | Refund after expiry, or refund a failed payout | Creating the payment |
+| Recipient | Their email, the claim-link salt, and the public chain fields | A valid claim, or recovery of a failed payout | Nothing on chain, except by not claiming |
+| Integrator | Public chain fields, and the email only if their prover or page sees the token | A later payment, after adding a key and waiting out the delay. Unclaimed money, if a full access key remains and they redeploy. The contract payout path does not send the deposit to the integrator | The prover, the claim page, and Google key updates |
+| Server host | That a request happened. Guest memory only if the machine is not real TDX or the client pins the wrong measurements | Nothing through the contract | The prover service |
 
 | Item | Mark |
 | --- | --- |
 | Salted email commitment and published test vectors | Real local checks against the spec vectors |
 | Audience fixed at payment creation | Tested with synthetic data in the local sandbox |
-| Production contract rejects synthetic registry, mock intents, and missing payout operator | Tested in the local sandbox with the production wasm |
-| Production prover and claim page refuse simulator, synthetic keys, and missing payout settings | Tested locally. The production services were not started on TDX. |
+| Production contract rejects synthetic registry, mock intents, a public payout route, and a payout operator | Tested in the local sandbox with the production wasm |
+| Contract wrap, deposit, shield, retry, recovery, and refund of a failed payout | Tested with synthetic data and SIMULATED wrap and intents mocks |
+| Delayed Google keys, per-payment key snapshot, and locked redeploy | Tested in the local sandbox |
+| 1Click quote, sign, submit, and status poll | Tested against a local MOCK of the HTTP API. Live calls are not run yet |
+| Production prover and claim page refuse simulator, synthetic keys, and a payout operator | Tested locally. The production services were not started on TDX. |
 | Client refuses a token unless quote, measurements, and key binding verify | Tested with synthetic quotes. A quote that DCAP cannot verify is refused. |
 | Google live JWKS fetch | Real read of `https://www.googleapis.com/oauth2/v3/certs`. No Google ID token was verified. |
 | Real Google ID token claim | Not run yet |
@@ -322,7 +344,7 @@ Also:
 
 Simulated means a local mock contract. It is not NEAR Intents.
 
-The Google proof used a synthetic token signed by a locally generated RSA key. It was not issued by Google. Headless Chromium made that proof, and the run is not a real phone test. Peak browser memory stayed above 1 GB. The private payout was only simulated with a mock contract, including the testnet run.
+The Google proof used a synthetic token signed by a locally generated RSA key. It was not issued by Google. Headless Chromium made that proof, and the run is not a real phone test. Peak browser memory stayed above 1 GB. The private payout was only simulated with mock contracts, including the earlier testnet run.
 
 ---
 

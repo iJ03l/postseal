@@ -1979,6 +1979,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mock-wrap"
+version = "0.1.0"
+dependencies = [
+ "near-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "near-abi"
 version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

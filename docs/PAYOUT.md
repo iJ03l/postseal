@@ -1,6 +1,6 @@
 # Payout and admin design
 
-Status: unaudited. Live reads on 2026-12-24. No mainnet payout was sent.
+Status: unaudited. Live reads on 2026-12-24. No mainnet payout was sent. The contract path and the 1Click client are in the tree. The live wrap, deposit, shield, and 1Click calls are not run yet.
 
 This note compares the realistic payout and admin options against the current NEAR Intents and 1Click docs, then records the option this repository implements.
 
@@ -44,4 +44,4 @@ This repository implements all four controls that shrink the admin gap: delayed 
 - `key_admin` can still add a key that becomes usable after the delay, for payments created after that key is in the payment snapshot.
 - An unlocked contract account can still be redeployed by whoever holds a full access key.
 - The private bridge and FAR operators can see confidential state. The public shield memo names the recipient.
-- If the live bridge rejects the contract memo, the claim stays recoverable. That live check is not run yet.
+- The current contract marks a claim paid when `mt_transfer` to the treasury succeeds. The live bridge requires an encrypted memo and can ignore a transfer that already succeeded. In that case the money can leave the contract while the claim looks paid. That live check is not run yet.

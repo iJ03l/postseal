@@ -24,7 +24,6 @@ function emptyConfig() {
     proverUrl: "",
     claimBaseUrl: "",
     corsOrigins: "",
-    payoutOperator: "",
     dstackEndpoint: "/var/run/dstack.sock",
     teeProvider: "dstack-tdx",
     pccsUrl: "https://api.trustedservices.intel.com",
@@ -39,7 +38,8 @@ async function init(dir) {
   if (existsSync(path)) fail(`${path} already exists`);
   writeFileSync(path, `${JSON.stringify(emptyConfig(), null, 2)}\n`);
   console.log(`wrote ${path}`);
-  console.log("Fill googleClientId, contractId, proverUrl, claimBaseUrl, corsOrigins, and payoutOperator.");
+  console.log("Fill googleClientId, contractId, proverUrl, claimBaseUrl, and corsOrigins.");
+  console.log("After deploy, delete every full access key on the contract account. The check reports whether that lock is done.");
   console.log("Pin expectedMeasurements after the first real TDX boot. Attestation has not yet run on real TDX hardware.");
 }
 
@@ -105,16 +105,58 @@ async function checkIntents(config) {
   }
 }
 
+async function rpc(config, method, params) {
+  const response = await fetch(config.rpcUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: "postseal", method, params }),
+  });
+  return response.json();
+}
+
+async function checkLock(config) {
+  const keys = await rpc(config, "query", {
+    request_type: "view_access_key_list",
+    finality: "final",
+    account_id: config.contractId,
+  });
+  if (!keys.result || !Array.isArray(keys.result.keys)) {
+    fail("could not read the contract account access keys");
+  }
+  const full = keys.result.keys.filter((item) => item.access_key && item.access_key.permission === "FullAccess");
+  if (full.length) {
+    console.log(`NOTE deployment is not locked: ${full.length} full access key(s) remain. A holder of one of those keys can redeploy the contract.`);
+  } else {
+    console.log("PASS deployment is locked: no full access key remains");
+  }
+  const locked = await rpc(config, "query", {
+    request_type: "call_function",
+    finality: "final",
+    account_id: config.contractId,
+    method_name: "verifying_key_locked",
+    args_base64: Buffer.from("{}").toString("base64"),
+  });
+  if (locked.result && Array.isArray(locked.result.result)) {
+    const value = JSON.parse(Buffer.from(locked.result.result).toString("utf8"));
+    if (value === true) console.log("PASS verifying key is locked");
+    else fail("verifying key is not locked");
+  } else {
+    console.log("NOTE verifying_key_locked was not readable. Deploy the current contract before relying on this check.");
+  }
+}
+
 async function check(path) {
   const config = readConfig(path);
-  for (const field of ["googleClientId", "contractId", "proverUrl", "claimBaseUrl", "corsOrigins", "payoutOperator"]) {
+  for (const field of ["googleClientId", "contractId", "proverUrl", "claimBaseUrl", "corsOrigins"]) {
     if (!config[field]) fail(`${field} is required`);
   }
+  if (config.payoutOperator) fail("payoutOperator must be empty. The contract pays the claim itself.");
   if (config.teeProvider !== "dstack-tdx") fail("teeProvider must be dstack-tdx");
   console.log("PASS required integrator fields are set");
   await checkGoogle();
   await checkTee(config);
   await checkIntents(config);
+  await checkLock(config);
 }
 
 if (command === "init") {

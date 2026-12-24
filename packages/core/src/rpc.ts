@@ -8,9 +8,18 @@ export type ClaimRecord = {
   claimed: boolean;
   refunded: boolean;
   audience: string;
+  payout_status?: string;
 };
 
-export type ClaimState = "open" | "expired" | "claimed" | "refunded" | "missing";
+export type ClaimState =
+  | "open"
+  | "expired"
+  | "claimed"
+  | "refunded"
+  | "missing"
+  | "paying"
+  | "payout_failed"
+  | "recovered";
 
 export async function viewFunction<T>(
   rpcUrl: string,
@@ -53,8 +62,13 @@ function bytesToBase64(bytes: Uint8Array): string {
 
 export function claimState(record: ClaimRecord | null, nowNs: bigint): ClaimState {
   if (!record) return "missing";
-  if (record.refunded) return "refunded";
-  if (record.claimed) return "claimed";
+  if (record.refunded || record.payout_status === "refunded") return "refunded";
+  if (record.payout_status === "recovered") return "recovered";
+  if (record.claimed || record.payout_status === "paid") return "claimed";
+  if (record.payout_status === "paying" || record.payout_status === "refunding" || record.payout_status === "recovering") {
+    return "paying";
+  }
+  if (record.payout_status === "payout_failed") return "payout_failed";
   if (nowNs >= BigInt(record.expiry_ns)) return "expired";
   return "open";
 }

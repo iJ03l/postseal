@@ -61,6 +61,9 @@ export declare class Postseal {
     status(claimId: string): Promise<Status>;
     verifyClaimServer(): Promise<void>;
     claim(input: ClaimInput): Promise<SendResult>;
+    retryPayout(claimId: string): Promise<SendResult>;
+    recoverToRecipient(claimId: string): Promise<SendResult>;
+    refundFailedPayout(claimId: string): Promise<SendResult>;
     refund(claimId: string): Promise<SendResult>;
     private requireSend;
 }

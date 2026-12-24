@@ -17,17 +17,17 @@ npm install --prefix packages/react
 node packages/cli/src/postseal.mjs init ./my-postseal
 ```
 
-Fill `googleClientId`, `contractId`, `proverUrl`, `claimBaseUrl`, `corsOrigins`, and `payoutOperator`. Leave `expectedMeasurements` empty until a real TDX boot.
+Fill `googleClientId`, `contractId`, `proverUrl`, `claimBaseUrl`, and `corsOrigins`. Leave `expectedMeasurements` empty until a real TDX boot. Do not set `payoutOperator`.
 
 ## 3. Deploy your own testnet contract
 
-Build the production wasm and deploy it to an account you control. Init with `registry_kind` `google`, your Google moduli, `payout_route` `confidential-intents`, and your payout operator. See `docs/CONTRACT.md` and `docs/MAINNET_RUNBOOK.md`.
+Build the production wasm and deploy it to an account you control. Init with `registry_kind` `google`, your Google moduli, `payout_route` `confidential-intents`, and a null payout operator. Then call `prepare_payout` and delete every full access key. See `docs/CONTRACT.md` and `docs/MAINNET_RUNBOOK.md`.
 
 A testnet claim can lock and refund test NEAR. It cannot finish Confidential Intents, because `intents.near` is mainnet only.
 
 ## 4. Run the sealed server yourself
 
-Build the image from `Dockerfile`. Run it on your dstack TDX machine with your audience, CORS origins, contract id, and payout operator. The Phala `tdx.large` notes in `docs/PHALA_DEPLOY.md` are an example for that integrator run. This project does not deploy that machine.
+Build the image from `Dockerfile`. Run it on your dstack TDX machine with your audience, CORS origins, and contract id. The Phala `tdx.large` notes in `docs/PHALA_DEPLOY.md` are an example for that integrator run. This project does not deploy that machine.
 
 ## 5. Check settings
 
@@ -35,7 +35,7 @@ Build the image from `Dockerfile`. Run it on your dstack TDX machine with your a
 node packages/cli/src/postseal.mjs check ./my-postseal/postseal.config.json
 ```
 
-The check reads Google live JWKS, requires your prover URL, and reports Intents settings. It fails while measurements are empty.
+The check reads Google live JWKS, requires your prover URL, reports Intents settings, and reports whether the contract account still has a full access key. It fails while measurements are empty.
 
 ## 6. First testnet claim
 

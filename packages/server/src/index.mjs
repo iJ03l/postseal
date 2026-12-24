@@ -5,7 +5,6 @@ export const REQUIRED_PRODUCTION_ENV = [
   "AUDIENCE",
   "CORS_ORIGINS",
   "DSTACK_ENDPOINT",
-  "PAYOUT_OPERATOR",
   "CONTRACT_ID",
 ];
 
@@ -32,6 +31,9 @@ export function assertProductionEnv(env = process.env) {
   }
   if ((env.PAYOUT_ROUTE || "confidential-intents") !== "confidential-intents") {
     throw new Error("production server requires confidential-intents payout");
+  }
+  if (env.PAYOUT_OPERATOR) {
+    throw new Error("production server refuses a payout operator");
   }
   const missing = missingProductionEnv(env);
   if (missing.length) {

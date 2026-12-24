@@ -19,7 +19,7 @@ A self-hosted dstack machine is also in scope for the shipped adapter. This page
 1. A reproducible prover image, pinned by digest in `deploy/phala-compose.yaml`.
 2. A proving manifest with real URLs and SHA-256 values for `circuit_final.zkey`, the wasm, and the witness files. The zkey measured in this repository's earlier run is 1,018,919,148 bytes, about 972 MiB. It is not stored in git.
 3. The integrator's `PHALA_CLOUD_API_KEY` in the environment. Do not commit it or print it.
-4. The integrator's Google OAuth client, contract id, audience, and `PAYOUT_OPERATOR`.
+4. The integrator's Google OAuth client, contract id, and audience. Do not set `PAYOUT_OPERATOR`.
 5. The integrator's confirmation of the spend.
 
 ## How the image and proving key get there

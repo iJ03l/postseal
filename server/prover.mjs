@@ -112,8 +112,8 @@ if (BUILD === "production") {
     console.error("production build requires confidential-intents payout");
     process.exit(1);
   }
-  if (!PAYOUT_OPERATOR) {
-    console.error("production build requires PAYOUT_OPERATOR");
+  if (PAYOUT_OPERATOR) {
+    console.error("production build refuses PAYOUT_OPERATOR");
     process.exit(1);
   }
 }

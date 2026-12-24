@@ -113,8 +113,10 @@ async function viewClaim(config, claimId) {
 
 function claimState(record) {
   if (!record) return "missing";
-  if (record.refunded) return "refunded";
-  if (record.claimed) return "already claimed";
+  if (record.refunded || record.payout_status === "refunded") return "refunded";
+  if (record.claimed || record.payout_status === "paid" || record.payout_status === "recovered") return "already claimed";
+  if (record.payout_status === "paying" || record.payout_status === "refunding" || record.payout_status === "recovering") return "paying";
+  if (record.payout_status === "payout_failed") return "payout failed";
   const expiryNs = BigInt(record.expiry_ns);
   const nowNs = BigInt(Date.now()) * 1000000n;
   if (nowNs >= expiryNs) return "expired";
@@ -251,6 +253,14 @@ async function main() {
     setStatus("Already claimed.");
     return;
   }
+  if (state === "paying") {
+    setStatus("Claim accepted. The payout is still moving.");
+    return;
+  }
+  if (state === "payout failed") {
+    setStatus("The payout failed. The recipient can retry or recover it, and the sender can refund it.");
+    return;
+  }
   if (state === "expired") {
     setStatus("Expired. This claim can no longer be paid.");
     return;
@@ -339,7 +349,20 @@ async function main() {
             setStatus("The claim was not paid.");
             return;
           }
-          setStatus(`Paid. Transaction ${relayBody.transaction_hash}.`);
+          const after = claimState(await viewClaim(config, claimId));
+          if (after === "already claimed") {
+            setStatus(`Paid. Transaction ${relayBody.transaction_hash}.`);
+            return;
+          }
+          if (after === "paying") {
+            setStatus(`Claim accepted. The payout is still moving. Transaction ${relayBody.transaction_hash}.`);
+            return;
+          }
+          if (after === "payout failed") {
+            setStatus("The payout failed. The recipient can retry or recover it, and the sender can refund it.");
+            return;
+          }
+          setStatus(`Claim submitted. Transaction ${relayBody.transaction_hash}.`);
         } catch {
           setStatus("The claim request failed.");
         }

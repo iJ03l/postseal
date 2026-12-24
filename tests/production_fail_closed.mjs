@@ -40,7 +40,6 @@ const base = {
   REGISTRY_KIND: "google",
   DSTACK_ENDPOINT: "/var/run/dstack.sock",
   PAYOUT_ROUTE: "confidential-intents",
-  PAYOUT_OPERATOR: "payout-operator.near",
   GOOGLE_JWKS_URL: "https://www.googleapis.com/oauth2/v3/certs",
   NEAR_NETWORK: "testnet",
 };
@@ -64,8 +63,8 @@ assert(simEndpoint.code === 1, "production prover must refuse the simulator endp
 const payout = await runProver({ ...base, PAYOUT_ROUTE: "mock-shield" });
 assert(payout.code === 1, "production prover must refuse a mock payout route");
 
-const missingOperator = await runProver({ ...base, PAYOUT_OPERATOR: "" });
-assert(missingOperator.code === 1, "production prover must refuse a missing payout operator");
+const withOperator = await runProver({ ...base, PAYOUT_OPERATOR: "payout-operator.near" });
+assert(withOperator.code === 1, "production prover must refuse a payout operator");
 
 const jwks = await runProver({ ...base, GOOGLE_JWKS_URL: "http://127.0.0.1/fake-jwks" });
 assert(jwks.code === 1, "production prover must refuse a non-Google JWKS URL");

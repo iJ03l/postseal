@@ -32,10 +32,17 @@ function bytesToBase64(bytes) {
 export function claimState(record, nowNs) {
     if (!record)
         return "missing";
-    if (record.refunded)
+    if (record.refunded || record.payout_status === "refunded")
         return "refunded";
-    if (record.claimed)
+    if (record.payout_status === "recovered")
+        return "recovered";
+    if (record.claimed || record.payout_status === "paid")
         return "claimed";
+    if (record.payout_status === "paying" || record.payout_status === "refunding" || record.payout_status === "recovering") {
+        return "paying";
+    }
+    if (record.payout_status === "payout_failed")
+        return "payout_failed";
     if (nowNs >= BigInt(record.expiry_ns))
         return "expired";
     return "open";

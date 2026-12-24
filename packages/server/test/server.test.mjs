@@ -10,7 +10,6 @@ const complete = {
   AUDIENCE: "integrator.apps.googleusercontent.com",
   CORS_ORIGINS: "https://claim.integrator.example",
   DSTACK_ENDPOINT: "/var/run/dstack.sock",
-  PAYOUT_OPERATOR: "payout.integrator.near",
   CONTRACT_ID: "escrow.integrator.near",
 };
 
@@ -19,7 +18,6 @@ test("production server lists missing integrator settings", () => {
     "AUDIENCE",
     "CORS_ORIGINS",
     "DSTACK_ENDPOINT",
-    "PAYOUT_OPERATOR",
     "CONTRACT_ID",
   ]);
 });
@@ -33,6 +31,7 @@ test("production server refuses simulator and synthetic settings", () => {
     /simulator/,
   );
   assert.throws(() => assertProductionEnv({ ...complete, PAYOUT_ROUTE: "mock-shield" }), /confidential-intents/);
+  assert.throws(() => assertProductionEnv({ ...complete, PAYOUT_OPERATOR: "payout.integrator.near" }), /payout operator/);
 });
 
 test("production server accepts a complete integrator config", () => {

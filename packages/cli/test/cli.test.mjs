@@ -16,7 +16,7 @@ test("init writes empty integrator fields and no default host", () => {
   assert.equal(config.contractId, "");
   assert.equal(config.proverUrl, "");
   assert.equal(config.claimBaseUrl, "");
-  assert.equal(config.payoutOperator, "");
+  assert.equal(config.payoutOperator, undefined);
   assert.deepEqual(config.expectedMeasurements, []);
   assert.equal(config.teeProvider, "dstack-tdx");
   assert.equal(JSON.stringify(config).includes("uprail"), false);

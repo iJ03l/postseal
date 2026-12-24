@@ -212,6 +212,36 @@ export class Postseal {
     });
   }
 
+  async retryPayout(claimId: string): Promise<SendResult> {
+    const send = this.requireSend();
+    return send({
+      contractId: this.config.contractId,
+      method: "retry_payout",
+      args: { claim_id: claimId },
+      gas: "300000000000000",
+    });
+  }
+
+  async recoverToRecipient(claimId: string): Promise<SendResult> {
+    const send = this.requireSend();
+    return send({
+      contractId: this.config.contractId,
+      method: "recover_to_recipient",
+      args: { claim_id: claimId },
+      gas: "300000000000000",
+    });
+  }
+
+  async refundFailedPayout(claimId: string): Promise<SendResult> {
+    const send = this.requireSend();
+    return send({
+      contractId: this.config.contractId,
+      method: "refund_failed_payout",
+      args: { claim_id: claimId },
+      gas: "300000000000000",
+    });
+  }
+
   async refund(claimId: string): Promise<SendResult> {
     const send = this.requireSend();
     return send({
