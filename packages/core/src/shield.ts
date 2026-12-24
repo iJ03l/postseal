@@ -182,6 +182,91 @@ export function parseIntentMessage(message: string): IntentMessage {
   }
 }
 
+export function assertOnwardQuote(
+  response: ShieldQuoteResponse,
+  expected: { amount: string; recipient: string; refundTo: string },
+): { depositAddress: string; amountIn: string; amountOut: string } {
+  const quote = response.quote;
+  const request = response.quoteRequest;
+  if (!quote?.depositAddress) {
+    throw new PostsealError("bad_quote", "Quote did not return a deposit address.");
+  }
+  if (String(quote.amountIn ?? "") !== String(expected.amount)) {
+    throw new PostsealError("bad_quote", "Quote amount does not match the claim.");
+  }
+  if (quote.amountOut != null && String(quote.amountOut) !== String(expected.amount)) {
+    throw new PostsealError("bad_quote", "Quote output amount does not match the claim.");
+  }
+  if (!request) {
+    throw new PostsealError("bad_quote", "Quote did not echo the request.");
+  }
+  if (String(request.amount) !== String(expected.amount)) {
+    throw new PostsealError("bad_quote", "Quote request amount was changed.");
+  }
+  if (request.recipient !== expected.recipient) {
+    throw new PostsealError("bad_quote", "Quote recipient was changed.");
+  }
+  if (request.refundTo !== expected.refundTo) {
+    throw new PostsealError("bad_quote", "Quote refund account was changed.");
+  }
+  if (request.depositType !== "CONFIDENTIAL_INTENTS") {
+    throw new PostsealError("bad_quote", "Quote deposit type is not a confidential balance.");
+  }
+  if (request.recipientType !== "CONFIDENTIAL_INTENTS") {
+    throw new PostsealError("bad_quote", "Quote recipient type is not confidential.");
+  }
+  if (request.refundType !== "CONFIDENTIAL_INTENTS") {
+    throw new PostsealError("bad_quote", "Quote refund type is not confidential.");
+  }
+  return {
+    depositAddress: quote.depositAddress,
+    amountIn: String(quote.amountIn),
+    amountOut: String(quote.amountOut ?? quote.amountIn),
+  };
+}
+
+function wrapAmount(tokens: Record<string, string> | undefined): string {
+  if (!tokens) return "";
+  if (tokens["nep141:wrap.near"] != null) return String(tokens["nep141:wrap.near"]);
+  const match = Object.entries(tokens).find(([asset]) => asset.endsWith(":nep141:wrap.near"));
+  return match ? String(match[1]) : "";
+}
+
+export function assertOnwardIntent(
+  generated: GeneratedIntent,
+  expected: { signerId: string; depositAddress: string; amount: string },
+): { payload: { recipient: string; nonce: string; message: string } } {
+  const payload = generated.intent?.payload;
+  if (!payload?.message || !payload.nonce || !payload.recipient) {
+    throw new PostsealError("bad_intent", "Generated intent is missing the payload.");
+  }
+  if (payload.recipient !== "intents.far") {
+    throw new PostsealError("bad_intent", "Intent recipient is not intents.far.");
+  }
+  const message = parseIntentMessage(payload.message);
+  if (message.signer_id !== expected.signerId) {
+    throw new PostsealError("bad_intent", "Intent signer is not the payout account.");
+  }
+  const intents = message.intents || [];
+  if (intents.length !== 1 || intents[0]?.intent !== "transfer") {
+    throw new PostsealError("bad_intent", "Intent is not one confidential transfer.");
+  }
+  const transfer = intents[0];
+  if (transfer.receiver_id !== expected.depositAddress) {
+    throw new PostsealError("bad_intent", "Intent destination was changed.");
+  }
+  if (wrapAmount(transfer.tokens) !== String(expected.amount)) {
+    throw new PostsealError("bad_intent", "Intent amount does not match the claim.");
+  }
+  return {
+    payload: {
+      recipient: payload.recipient,
+      nonce: payload.nonce,
+      message: payload.message,
+    },
+  };
+}
+
 export function assertShieldIntent(
   generated: GeneratedIntent,
   expected: { signerId: string; depositAddress: string; amount: string },
@@ -264,5 +349,6 @@ export function publicLinksAfterClaim(): string[] {
     "the fresh payout account id",
     "the public intents credit to that fresh account",
     "the later shield transaction to the treasury, with an encrypted memo",
+    "the fresh account id, which still names the account that held the confidential balance before any later transfer",
   ];
 }

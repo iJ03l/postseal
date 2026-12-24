@@ -33,6 +33,31 @@ test("MOCK shield proxy quotes, checks no private key, and credits a simulated c
   assert.equal(balance.simulated, true);
 });
 
+test("MOCK onward quote stays confidential and credits the usual account", async () => {
+  const store = { quotes: new Map(), jobs: new Map(), balances: new Map([["fresh.near", "5"]]) };
+  const proxy = createShieldProxy({ mock: true, store });
+  const quote = await proxy.proxy("quote", {
+    amount: "5",
+    recipient: "usual.near",
+    refundTo: "fresh.near",
+    depositType: "CONFIDENTIAL_INTENTS",
+  });
+  assert.equal(quote.simulated, true);
+  assert.equal(quote.quoteRequest.depositType, "CONFIDENTIAL_INTENTS");
+  assert.equal(quote.quoteRequest.recipient, "usual.near");
+  const generated = await proxy.proxy("generate-intent", {
+    signerId: "fresh.near",
+    depositAddress: quote.quote.depositAddress,
+  });
+  assert.equal(generated.intent.payload.recipient, "intents.far");
+  await proxy.proxy("submit-intent", {
+    depositAddress: quote.quote.depositAddress,
+    signedData: { payload: generated.intent.payload, signature: "ed25519:mock" },
+  });
+  assert.equal(mockConfidentialBalance("usual.near", store), "5");
+  assert.equal(mockConfidentialBalance("fresh.near", store), "0");
+});
+
 test("live shield proxy refuses a missing API key", async () => {
   const proxy = createShieldProxy({ mock: false, apiKey: "" });
   await assert.rejects(

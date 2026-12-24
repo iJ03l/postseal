@@ -5,6 +5,6 @@ export { claimState, viewFunction, type ClaimRecord, type ClaimState } from "./r
 export { createPostseal, Postseal, type ClaimInput, type PayInput, type Payment, type PostsealConfig, type SendCall, type SendFn, type SendResult, type Status, } from "./client.js";
 export { DstackTdxProvider, verifyBeforeToken, quoteMeasurements, createIntelDcapVerifier, INTEL_PCS_URL, type QuoteVerifier, type TdxMeasurement, type TeeProvider, type TeeQuote, } from "./tee.js";
 export { assertTrustedDeployment, publishedContract, type PublishedContract } from "./trust.js";
-export { assertShieldIntent, assertShieldQuote, confidentialBalanceCovers, entropyFromPhrase, implicitAccountFromPublicKey, parseIntentMessage, phraseFromEntropy, publicLinksAfterClaim, recoveryWords, seedFromPhrase, shieldState, type GeneratedIntent, type ShieldQuoteResponse, type ShieldState, } from "./shield.js";
+export { assertOnwardIntent, assertOnwardQuote, assertShieldIntent, assertShieldQuote, confidentialBalanceCovers, entropyFromPhrase, implicitAccountFromPublicKey, parseIntentMessage, phraseFromEntropy, publicLinksAfterClaim, recoveryWords, seedFromPhrase, shieldState, type GeneratedIntent, type ShieldQuoteResponse, type ShieldState, } from "./shield.js";
 export declare const SPEC_VERSION = "0.1";
 export declare const TEST_SHARED_AUDIENCE = "synthetic-client.apps.googleusercontent.com";

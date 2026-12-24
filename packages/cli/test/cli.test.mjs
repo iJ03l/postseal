@@ -41,6 +41,22 @@ test("lock refuses mainnet and refuses to run without confirmation", () => {
   assert.match(unconfirmed.stderr, /POSTSEAL_CONFIRM_LOCK=yes/);
 });
 
+test("recoverable-test refuses mainnet and refuses to run without confirmation", () => {
+  const mainnet = spawnSync(process.execPath, [cli, "recoverable-test", "/tmp/postseal-recoverable-refuse"], {
+    encoding: "utf8",
+    env: { ...process.env, NEAR_NETWORK: "mainnet", POSTSEAL_CONFIRM_RECOVERABLE: "yes" },
+  });
+  assert.equal(mainnet.status, 1);
+  assert.match(mainnet.stderr, /refuses mainnet/);
+
+  const unconfirmed = spawnSync(process.execPath, [cli, "recoverable-test", "/tmp/postseal-recoverable-refuse"], {
+    encoding: "utf8",
+    env: { ...process.env, NEAR_NETWORK: "testnet", POSTSEAL_CONFIRM_RECOVERABLE: "" },
+  });
+  assert.equal(unconfirmed.status, 1);
+  assert.match(unconfirmed.stderr, /POSTSEAL_CONFIRM_RECOVERABLE=yes/);
+});
+
 test("check refuses an unfinished config", () => {
   const dir = mkdtempSync(join(tmpdir(), "postseal-cli-"));
   spawnSync(process.execPath, [cli, "init", dir], { encoding: "utf8" });

@@ -50,6 +50,26 @@ export declare function assertShieldQuote(response: ShieldQuoteResponse, expecte
     amountOut: string;
 };
 export declare function parseIntentMessage(message: string): IntentMessage;
+export declare function assertOnwardQuote(response: ShieldQuoteResponse, expected: {
+    amount: string;
+    recipient: string;
+    refundTo: string;
+}): {
+    depositAddress: string;
+    amountIn: string;
+    amountOut: string;
+};
+export declare function assertOnwardIntent(generated: GeneratedIntent, expected: {
+    signerId: string;
+    depositAddress: string;
+    amount: string;
+}): {
+    payload: {
+        recipient: string;
+        nonce: string;
+        message: string;
+    };
+};
 export declare function assertShieldIntent(generated: GeneratedIntent, expected: {
     signerId: string;
     depositAddress: string;

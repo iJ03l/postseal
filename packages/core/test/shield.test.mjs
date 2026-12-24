@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  assertOnwardIntent,
+  assertOnwardQuote,
   assertShieldIntent,
   assertShieldQuote,
   entropyFromPhrase,
@@ -74,6 +76,65 @@ test("intent check refuses a changed destination or amount", () => {
   });
   assert.throws(
     () => assertShieldIntent(changed, { signerId: "aabb", depositAddress: "deposit.near", amount: "5" }),
+    /destination/,
+  );
+});
+
+test("onward quote and intent checks refuse a changed confidential destination", () => {
+  const response = {
+    quote: { amountIn: "5", amountOut: "5", depositAddress: "far-deposit" },
+    quoteRequest: {
+      amount: "5",
+      recipient: "usual.near",
+      refundTo: "fresh.near",
+      depositType: "CONFIDENTIAL_INTENTS",
+      recipientType: "CONFIDENTIAL_INTENTS",
+      refundType: "CONFIDENTIAL_INTENTS",
+    },
+  };
+  assert.equal(
+    assertOnwardQuote(response, { amount: "5", recipient: "usual.near", refundTo: "fresh.near" }).depositAddress,
+    "far-deposit",
+  );
+  assert.throws(
+    () =>
+      assertOnwardQuote(
+        { ...response, quoteRequest: { ...response.quoteRequest, recipient: "attacker.near" } },
+        { amount: "5", recipient: "usual.near", refundTo: "fresh.near" },
+      ),
+    /recipient/,
+  );
+  const generated = {
+    intent: {
+      payload: {
+        recipient: "intents.far",
+        nonce: "abc",
+        message: JSON.stringify({
+          signer_id: "fresh.near",
+          intents: [
+            {
+              intent: "transfer",
+              receiver_id: "far-deposit",
+              tokens: {
+                "imt:51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a75e313e41665de7cbe:nep141:wrap.near": "5",
+              },
+            },
+          ],
+        }),
+      },
+    },
+  };
+  assert.equal(
+    assertOnwardIntent(generated, { signerId: "fresh.near", depositAddress: "far-deposit", amount: "5" }).payload.recipient,
+    "intents.far",
+  );
+  const changed = structuredClone(generated);
+  changed.intent.payload.message = JSON.stringify({
+    signer_id: "fresh.near",
+    intents: [{ intent: "transfer", receiver_id: "attacker", tokens: { "nep141:wrap.near": "5" } }],
+  });
+  assert.throws(
+    () => assertOnwardIntent(changed, { signerId: "fresh.near", depositAddress: "far-deposit", amount: "5" }),
     /destination/,
   );
 });

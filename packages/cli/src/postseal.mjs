@@ -6,6 +6,7 @@
 //   node packages/cli/src/postseal.mjs lock [config.json]
 //   node packages/cli/src/postseal.mjs e2e [out-dir]
 //   node packages/cli/src/postseal.mjs verify <receipt.json> [--rpc url] [--rpc2 url] [--html page.html]
+//   node packages/cli/src/postseal.mjs recoverable-test [out-dir]
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -203,6 +204,9 @@ if (command === "init") {
 } else if (command === "e2e") {
   const { runE2e } = await import("./e2e.mjs");
   await runE2e({ outDir: process.argv[3] || "/tmp/postseal-e2e" });
+} else if (command === "recoverable-test") {
+  const { runRecoverableTest } = await import("./recoverable.mjs");
+  await runRecoverableTest({ outDir: process.argv[3] || "/tmp/postseal-recoverable" });
 } else if (command === "verify") {
   const receiptPath = process.argv[3];
   if (!receiptPath) fail("usage: postseal verify <receipt.json>");
@@ -229,5 +233,5 @@ if (command === "init") {
   }
   process.exit(exitCode(result));
 } else {
-  fail("usage: postseal init [dir] | postseal check [config.json] | postseal lock [config.json] | postseal e2e [out-dir] | postseal verify <receipt.json>");
+  fail("usage: postseal init [dir] | postseal check [config.json] | postseal lock [config.json] | postseal e2e [out-dir] | postseal verify <receipt.json> | postseal recoverable-test [out-dir]");
 }

@@ -5,6 +5,7 @@ members = [
   "contracts/mock-intents",
   "contracts/mock-wrap",
   "contracts/quote-verify",
+  "contracts/recover-clear",
   "crates/postseal-zk",
   "crates/feasibility-tests",
 ]

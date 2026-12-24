@@ -163,6 +163,59 @@ export function assertShieldQuote(response, expected) {
   return quote;
 }
 
+export function assertOnwardQuote(response, expected) {
+  const quote = response.quote || {};
+  const request = response.quoteRequest;
+  if (!quote.depositAddress) throw new Error("Quote did not return a deposit address.");
+  if (String(quote.amountIn ?? "") !== String(expected.amount)) {
+    throw new Error("Quote amount does not match the claim.");
+  }
+  if (quote.amountOut != null && String(quote.amountOut) !== String(expected.amount)) {
+    throw new Error("Quote output amount does not match the claim.");
+  }
+  if (!request) throw new Error("Quote did not echo the request.");
+  if (String(request.amount) !== String(expected.amount)) throw new Error("Quote request amount was changed.");
+  if (request.recipient !== expected.recipient) throw new Error("Quote recipient was changed.");
+  if (request.refundTo !== expected.refundTo) throw new Error("Quote refund account was changed.");
+  if (request.depositType !== "CONFIDENTIAL_INTENTS") {
+    throw new Error("Quote deposit type is not a confidential balance.");
+  }
+  if (request.recipientType !== "CONFIDENTIAL_INTENTS") {
+    throw new Error("Quote recipient type is not confidential.");
+  }
+  if (request.refundType !== "CONFIDENTIAL_INTENTS") {
+    throw new Error("Quote refund type is not confidential.");
+  }
+  return quote;
+}
+
+function wrapAmount(tokens) {
+  if (!tokens) return "";
+  if (tokens["nep141:wrap.near"] != null) return String(tokens["nep141:wrap.near"]);
+  const match = Object.entries(tokens).find(([asset]) => asset.endsWith(":nep141:wrap.near"));
+  return match ? String(match[1]) : "";
+}
+
+export function assertOnwardIntent(generated, expected) {
+  const payload = generated.intent && generated.intent.payload;
+  if (!payload || !payload.message || !payload.nonce || !payload.recipient) {
+    throw new Error("Generated intent is missing the payload.");
+  }
+  if (payload.recipient !== "intents.far") throw new Error("Intent recipient is not intents.far.");
+  const message = JSON.parse(payload.message);
+  if (message.signer_id !== expected.signerId) throw new Error("Intent signer is not the payout account.");
+  const intents = message.intents || [];
+  if (intents.length !== 1 || intents[0].intent !== "transfer") {
+    throw new Error("Intent is not one confidential transfer.");
+  }
+  const transfer = intents[0];
+  if (transfer.receiver_id !== expected.depositAddress) throw new Error("Intent destination was changed.");
+  if (wrapAmount(transfer.tokens) !== String(expected.amount)) {
+    throw new Error("Intent amount does not match the claim.");
+  }
+  return payload;
+}
+
 export function assertShieldIntent(generated, expected) {
   const payload = generated.intent && generated.intent.payload;
   if (!payload || !payload.message || !payload.nonce || !payload.recipient) {
@@ -252,6 +305,19 @@ async function proxy(apiOrigin, kind, body) {
   return parsed;
 }
 
+export function signerFromPrivateKey(accountId, privateKey) {
+  return {
+    accountId,
+    signNep413: (payload) => signNep413(privateKey, payload),
+  };
+}
+
+async function signWith(options, payload) {
+  if (options.signer?.signNep413) return options.signer.signNep413(payload);
+  if (options.privateKey) return signNep413(options.privateKey, payload);
+  throw new Error("No payout signer is available.");
+}
+
 export async function runShield(options) {
   const {
     apiOrigin,
@@ -260,7 +326,6 @@ export async function runShield(options) {
     payoutAccount,
     amount,
     recipient,
-    privateKey,
     resume,
   } = options;
   const expected = { amount: String(amount), recipient, refundTo: payoutAccount };
@@ -269,7 +334,8 @@ export async function runShield(options) {
     const confirmed = await readRecipientConfidentialBalance({
       apiOrigin,
       account: recipient,
-      privateKey,
+      signer: options.signer,
+      privateKey: options.privateKey,
       amount: expected.amount,
       simulated: Boolean(job.simulated),
     });
@@ -284,7 +350,8 @@ export async function runShield(options) {
       const confirmed = await readRecipientConfidentialBalance({
         apiOrigin,
         account: recipient,
-        privateKey,
+        signer: options.signer,
+        privateKey: options.privateKey,
         amount: expected.amount,
         simulated: Boolean(job.simulated),
       });
@@ -324,7 +391,7 @@ export async function runShield(options) {
     depositAddress: job.depositAddress,
     amount: expected.amount,
   });
-  const signed = await signNep413(privateKey, payload);
+  const signed = await signWith(options, payload);
   await proxy(apiOrigin, "submit-intent", {
     depositAddress: job.depositAddress,
     signedData: {
@@ -344,7 +411,8 @@ export async function runShield(options) {
       const confirmed = await readRecipientConfidentialBalance({
         apiOrigin,
         account: recipient,
-        privateKey,
+        signer: options.signer,
+        privateKey: options.privateKey,
         amount: expected.amount,
         simulated: Boolean(job.simulated),
       });
@@ -393,8 +461,119 @@ export function confidentialBalanceCovers(balances, amount) {
   return false;
 }
 
+export async function runOnward(options) {
+  const {
+    apiOrigin,
+    claimId,
+    saltHex,
+    payoutAccount,
+    usualAccount,
+    amount,
+    resume,
+  } = options;
+  const expected = { amount: String(amount), recipient: usualAccount, refundTo: payoutAccount };
+  let job = resume?.onward || {};
+  const save = async (next) => {
+    job = next;
+    await saveResume(claimId, saltHex, { ...(resume || {}), onward: job, payoutAccount, amount });
+  };
+  if (job.status === "SUCCESS" && job.depositAddress) {
+    const confirmed = await readRecipientConfidentialBalance({
+      apiOrigin,
+      account: usualAccount,
+      signer: options.usualSigner,
+      amount: expected.amount,
+      simulated: Boolean(job.simulated),
+    });
+    return { ...job, confidentialBalanceConfirmed: confirmed.ok, simulated: confirmed.simulated || job.simulated };
+  }
+  if (job.depositAddress && job.status !== "REFUNDED" && job.status !== "FAILED") {
+    const status = await fetch(`${apiOrigin}/shield/status?depositAddress=${encodeURIComponent(job.depositAddress)}`).then((item) => item.json());
+    job.status = status.status;
+    job.simulated = Boolean(status.simulated || job.simulated);
+    await save(job);
+    if (job.status === "SUCCESS") {
+      const confirmed = await readRecipientConfidentialBalance({
+        apiOrigin,
+        account: usualAccount,
+        signer: options.usualSigner,
+        amount: expected.amount,
+        simulated: Boolean(job.simulated),
+      });
+      job.confidentialBalanceConfirmed = confirmed.ok;
+      await save(job);
+      return job;
+    }
+    if (job.status === "REFUNDED" || job.status === "FAILED") {
+      job = { previousStatus: job.status };
+    }
+  }
+
+  const quote = await proxy(apiOrigin, "quote", {
+    amount: expected.amount,
+    recipient: expected.recipient,
+    refundTo: expected.refundTo,
+    depositType: "CONFIDENTIAL_INTENTS",
+    recipientType: "CONFIDENTIAL_INTENTS",
+    refundType: "CONFIDENTIAL_INTENTS",
+    deadline: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  const checked = assertOnwardQuote(quote, expected);
+  job = {
+    depositAddress: checked.depositAddress,
+    recipient: usualAccount,
+    amount: expected.amount,
+    status: "PENDING_DEPOSIT",
+    simulated: Boolean(quote.simulated),
+  };
+  await save(job);
+
+  const generated = await proxy(apiOrigin, "generate-intent", {
+    signerId: payoutAccount,
+    depositAddress: job.depositAddress,
+  });
+  const payload = assertOnwardIntent(generated, {
+    signerId: payoutAccount,
+    depositAddress: job.depositAddress,
+    amount: expected.amount,
+  });
+  const signed = await signWith(options, payload);
+  await proxy(apiOrigin, "submit-intent", {
+    depositAddress: job.depositAddress,
+    signedData: {
+      standard: "nep413",
+      payload,
+      public_key: signed.public_key,
+      signature: signed.signature,
+    },
+  });
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const status = await fetch(`${apiOrigin}/shield/status?depositAddress=${encodeURIComponent(job.depositAddress)}`).then((item) => item.json());
+    job.status = status.status;
+    job.simulated = Boolean(status.simulated || job.simulated);
+    await save(job);
+    if (status.status === "SUCCESS") {
+      const confirmed = await readRecipientConfidentialBalance({
+        apiOrigin,
+        account: usualAccount,
+        signer: options.usualSigner,
+        amount: expected.amount,
+        simulated: Boolean(job.simulated),
+      });
+      job.confidentialBalanceConfirmed = confirmed.ok;
+      await save(job);
+      return job;
+    }
+    if (status.status === "REFUNDED" || status.status === "FAILED") {
+      throw new Error(`onward transfer ended as ${status.status}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("onward transfer is still unfinished");
+}
+
 export async function readRecipientConfidentialBalance(options) {
-  const { apiOrigin, account, privateKey, amount, simulated } = options;
+  const { apiOrigin, account, amount, simulated } = options;
   if (simulated) {
     const response = await fetch(`${apiOrigin}/shield/balance?account=${encodeURIComponent(account)}`);
     const body = await response.json();
@@ -415,7 +594,7 @@ export async function readRecipientConfidentialBalance(options) {
       intents: [],
     }),
   };
-  const signed = await signNep413(privateKey, payload);
+  const signed = await signWith(options, payload);
   const auth = await proxy(apiOrigin, "authenticate", {
     signedData: {
       standard: "nep413",

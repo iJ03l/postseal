@@ -35,6 +35,8 @@ export {
 } from "./tee.js";
 export { assertTrustedDeployment, publishedContract, type PublishedContract } from "./trust.js";
 export {
+  assertOnwardIntent,
+  assertOnwardQuote,
   assertShieldIntent,
   assertShieldQuote,
   confidentialBalanceCovers,

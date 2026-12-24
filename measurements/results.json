@@ -148,7 +148,23 @@
     "recoverable_from_locked_escrow_near": "0",
     "burned_known_near": "0.02752",
     "known_total_near": "9.51260",
+    "production_sha256": "2344976eb1d9fad68ed9b0d451c574253af8ff7724a50990670c2f65cc23a216",
+    "wasm_opt_sha256": "279378091b032f284586af888ca56725545f98ddd829ffdfdd7cca6a61cbf639",
+    "wasm_opt_adopted": false,
+    "wasm_opt_failure": "Deploy succeeds. The first call fails with CompilationError(PrepareError(Deserialization)).",
     "note": "Known total leaves unmeasured init, mainnet wrap, deposit, and 1Click fee out. wasm-opt was measured and not adopted."
+  },
+  "recoverable_test": {
+    "label": "Owner-only testnet rehearsal. Full access key kept. Not a locked deployment.",
+    "near_in": "90",
+    "near_back": "89.9465505980364167",
+    "near_lost": "0.0534494019635833",
+    "production_state_excluding_code": 6358,
+    "claim_state_excluding_code_after_unregister": 8003,
+    "delete_account_limit_bytes": 10000,
+    "claim_route": "DeleteAccount",
+    "large_state_delete": "DeleteAccountWithLargeState",
+    "beneficiary": "postseal-recover-744c0d95.testnet"
   },
   "ultrahonk_near": {
     "label": "Measured yes for a small compatible proof. Measured no for this claim circuit.",

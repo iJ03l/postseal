@@ -264,6 +264,15 @@ test("verify catches tampering of each receipt field and chain evidence", async 
   }
 });
 
+test("verify reports contract_locked FAILED for a recoverable unlocked deployment", async () => {
+  const result = await run(receipt({ recoverable_test: true }), { locked: false });
+  assert.equal(result.steps.contract_locked.status, "FAILED");
+  assert.notEqual(result.steps.contract_locked.status, "PASS");
+  assert.notEqual(result.steps.contract_locked.status, "REAL");
+  assert.equal(result.overall, "INCOMPLETE");
+  assert.equal(exitCode(result), 1);
+});
+
 test("verify marks simulator, synthetic key, and mock payout from evidence", async () => {
   const result = await run(
     receipt({

@@ -1,0 +1,12 @@
+[package]
+name = "recover-clear"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Tiny contract that deletes listed state keys during a recoverable test"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+near-sdk = "5.29.1"

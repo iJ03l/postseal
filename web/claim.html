@@ -19,7 +19,7 @@
 <body>
   <h1>Claim a postseal payment</h1>
   <p id="test-label">TEST MODE. This page is using the dstack simulator. This is not a real sealed hardware run.</p>
-  <p class="note" id="privacy-note">Before you sign in: the claim service briefly sees your Google email to make the proof. It does not store the email or the ID token. The payment is not fully invisible. The claim id, the fresh payout account, the amount, and the time stay public. After the public credit, this page moves the balance to your confidential account. The shield memo is encrypted for the bridge, so the confidential recipient is not plaintext in that memo. This page shields the fresh account to itself, and that account id is the same on the public and confidential ledgers, so the public credit still names the account that receives the confidential balance. Amount, timing, the sender, and the fresh account still link the payment.</p>
+  <p class="note" id="privacy-note">Before you sign in: the claim service briefly sees your Google email to make the proof. It does not store the email or the ID token. The payment is not fully invisible. The claim id, the payout account, the amount, and the time stay public. After the public credit, this page moves the balance to the confidential account. The shield memo is encrypted for the bridge, so the confidential recipient is not plaintext in that memo. A later optional transfer can move that confidential balance to the usual account. An observer still sees the public credit to the payout account, the amount, the timing, and the sender. The confidential transfer itself is not on the public chain. 1Click and the private relay can see it. A later public withdrawal from the usual account can still be paired by amount and time.</p>
   <p id="claim-meta">Loading claim.</p>
   <p id="app-name">App: postseal claim</p>
   <label for="payout">Payout account</label>
@@ -27,7 +27,7 @@
   <button type="button" id="fresh-account">Create a new fresh payout account</button>
   <p id="fresh-account-note">This page creates a fresh payout account by default. Write down the 16-word recovery phrase. Those words rebuild the payout key on this page, including on another device. The phrase is the backup because a person can write it down. It is not a NEAR wallet seed phrase. A raw secret key is not shown.</p>
   <p id="recovery"></p>
-  <label for="recover-phrase">Restore from recovery phrase</label>
+  <label for="recover-phrase" id="recover-phrase-label">Restore from recovery phrase</label>
   <input id="recover-phrase" name="recover-phrase" autocomplete="off" spellcheck="false">
   <button type="button" id="recover-account">Restore payout account</button>
   <p id="payout-confirm">The Google sign-in nonce is bound to this payout account. Check the app name and the payout account before you sign in.</p>

@@ -32,6 +32,10 @@ The confidential liquidity page says a shield memo names the recipient. The conf
 
 This claim path shields the fresh payout account to itself. Docs say the NEAR account id is the same on `intents.near` and `intents.far`. An observer who sees the public credit to that fresh account can therefore infer the confidential account id, even though the memo is encrypted. 1Click and FAR operators can see the recipient. Amount, timing, the sender, and the fresh account still link the payment.
 
+A later confidential transfer from that fresh account to the recipient's usual account is supported by the current 1Click quote API. `depositType: CONFIDENTIAL_INTENTS` funds the swap from the confidential balance. `recipientType: CONFIDENTIAL_INTENTS` credits the usual account on `intents.far`. Direct token transfers are not supported. The page generates a signed transfer intent, checks the quote and the exact intent before signing, can resume an unfinished transfer, and confirms the usual account confidential balance. Sources: https://docs.near-intents.org/api-reference/oneclick/request-a-swap-quote and https://docs.near-intents.org/integration/distribution-channels/1click-api/quickstart/signed-intent-execution. The live call is not run, because this environment has no `ONE_CLICK_API_KEY`. An unauthenticated confidential quote returned HTTP 401.
+
+After that optional transfer, an observer still sees the public credit to the fresh account, the amount, the timing, and the sender. The confidential transfer is not on the public chain. 1Click and FAR operators can see it. A later public withdrawal from the usual account can still be paired by amount and time.
+
 The 1Click client is real request code. It is not run against mainnet in this change, because that needs `ONE_CLICK_API_KEY` and a mainnet balance. Tests use a local mock of that HTTP API and label it SIMULATED.
 
 ## Admin options

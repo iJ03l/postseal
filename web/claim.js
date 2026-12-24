@@ -3,8 +3,10 @@ import {
   claimPageState,
   createFreshPayout,
   loadResume,
+  runOnward,
   runShield,
   saveResume,
+  signerFromPrivateKey,
 } from "./shield.js";
 
 const statusEl = document.getElementById("status");
@@ -209,7 +211,7 @@ async function verifyAttestation(config) {
   const collateral = await qvl.js_get_collateral(config.pccsUrl, fromHex(att.quote));
   const verdict = qvl.js_verify(fromHex(att.quote), collateral, BigInt(Math.floor(Date.now() / 1000)));
   if (!verdict || verdict.status !== "UpToDate") throw new Error("quote verification failed");
-  privacyNote.textContent = "The email is processed in sealed hardware. This page checked the attestation before sending the token. The enclave does not store the email or the ID token. The payment is not fully invisible. The claim id, the fresh payout account, the amount, and the time stay public. After the public credit, this page moves the balance to the confidential account. The shield memo is encrypted, so the confidential recipient is not plaintext in that memo. This page shields the fresh account to itself, so the public credit still names that account. Amount, timing, the sender, and the fresh account still link the payment.";
+  privacyNote.textContent = "The email is processed in sealed hardware. This page checked the attestation before sending the token. The enclave does not store the email or the ID token. The payment is not fully invisible. The claim id, the payout account, the amount, and the time stay public. After the public credit, this page moves the balance to the confidential account. The shield memo is encrypted, so the confidential recipient is not plaintext in that memo. An optional later transfer can move that confidential balance to the usual account. An observer still sees the public credit to the payout account. The confidential transfer is not on the public chain. 1Click and the private relay can see it.";
   return att;
 }
 
@@ -223,6 +225,30 @@ async function checkPageHashes() {
 }
 
 let activePayout = null;
+let activeSigner = null;
+
+function integratorSigner() {
+  const signer = window.postsealSigner;
+  if (!signer || typeof signer.accountId !== "string" || typeof signer.signNep413 !== "function") {
+    return null;
+  }
+  return signer;
+}
+
+function usualSigner() {
+  const signer = window.postsealUsualSigner;
+  if (!signer || typeof signer.accountId !== "string" || typeof signer.signNep413 !== "function") {
+    return null;
+  }
+  return signer;
+}
+
+function hidePhraseUi() {
+  for (const id of ["fresh-account", "fresh-account-note", "recover-phrase-label", "recover-phrase", "recover-account", "recovery"]) {
+    const node = document.getElementById(id);
+    if (node) node.style.display = "none";
+  }
+}
 
 async function freshPayoutAccount(claimId, salt) {
   const created = await createFreshPayout();
@@ -238,12 +264,21 @@ async function freshPayoutAccount(claimId, salt) {
 
 async function finishPublicClaim(config, claimId, salt, payout, amount, txHash) {
   setStatus(`Claimed publicly. Transaction ${txHash || ""}. Moving to private.`);
-  if (!activePayout || activePayout.account !== payout) {
-    const resume = await loadResume(claimId, salt);
-    if (resume?.phrase) activePayout = await accountFromPhrase(resume.phrase);
+  const wallet = integratorSigner();
+  if (wallet && wallet.accountId === payout) {
+    activeSigner = wallet;
   }
-  if (!activePayout || activePayout.account !== payout) {
-    setStatus("Claimed publicly. Restore the recovery phrase to move this balance to private.");
+  if (!activeSigner || activeSigner.accountId !== payout) {
+    if (!activePayout || activePayout.account !== payout) {
+      const resume = await loadResume(claimId, salt);
+      if (resume?.phrase) activePayout = await accountFromPhrase(resume.phrase);
+    }
+    if (activePayout && activePayout.account === payout) {
+      activeSigner = signerFromPrivateKey(activePayout.account, activePayout.key);
+    }
+  }
+  if (!activeSigner || activeSigner.accountId !== payout) {
+    setStatus("Claimed publicly. Sign with the payout account to move this balance to private.");
     return;
   }
   try {
@@ -255,7 +290,7 @@ async function finishPublicClaim(config, claimId, salt, payout, amount, txHash) 
       payoutAccount: payout,
       amount,
       recipient: payout,
-      privateKey: activePayout.key,
+      signer: activeSigner,
       resume,
     });
     const confirmed = Boolean(shielded.confidentialBalanceConfirmed);
@@ -264,12 +299,38 @@ async function finishPublicClaim(config, claimId, salt, payout, amount, txHash) 
       oneClickStatus: shielded.status,
       confidentialBalanceConfirmed: confirmed,
     });
-    if (state === "private") {
-      const label = shielded.simulated ? " SIMULATED mock shield, not Confidential Intents." : "";
-      setStatus(`Private. The recipient confidential balance read confirmed the credit.${label}`);
+    if (state !== "private") {
+      setStatus("Moving to private. The payment stays public until the shield succeeds and your confidential balance read confirms it.");
       return;
     }
-    setStatus("Moving to private. The payment stays public until the shield succeeds and your confidential balance read confirms it.");
+    const usual = String(config.usualAccount || "").trim();
+    if (usual && usual !== payout) {
+      const confirmSigner = usualSigner();
+      if (!confirmSigner || confirmSigner.accountId !== usual) {
+        setStatus("Shield confirmed on the payout account. The usual account must sign to confirm the onward confidential transfer.");
+        return;
+      }
+      const moved = await runOnward({
+        apiOrigin: config.apiOrigin,
+        claimId,
+        saltHex: salt,
+        payoutAccount: payout,
+        usualAccount: usual,
+        amount,
+        signer: activeSigner,
+        usualSigner: confirmSigner,
+        resume: await loadResume(claimId, salt),
+      });
+      if (moved.status === "SUCCESS" && moved.confidentialBalanceConfirmed) {
+        const label = moved.simulated || shielded.simulated ? " SIMULATED mock transfer, not Confidential Intents." : "";
+        setStatus(`Private. The usual account confidential balance read confirmed the credit.${label}`);
+        return;
+      }
+      setStatus("Moving to private. The usual account balance is not confirmed yet.");
+      return;
+    }
+    const label = shielded.simulated ? " SIMULATED mock shield, not Confidential Intents." : "";
+    setStatus(`Private. The recipient confidential balance read confirmed the credit.${label}`);
   } catch (error) {
     setStatus(`Claimed publicly. The move to private failed: ${error.message || error}. The balance stays on the payout account. Retry is safe.`);
   }
@@ -313,6 +374,13 @@ async function main() {
         setStatus(String(error.message || error));
       }
     });
+  }
+  const walletEarly = integratorSigner();
+  if (walletEarly) {
+    hidePhraseUi();
+    payoutEl.value = walletEarly.accountId;
+    payoutEl.readOnly = true;
+    activeSigner = walletEarly;
   }
   const config = await fetch("./claim-config.json").then((response) => response.json());
   if (config.payoutRoute && config.payoutRoute !== "confidential-intents" && config.attestationMode === "tdx") {
@@ -361,7 +429,10 @@ async function main() {
   }
   if (state === "already claimed") {
     const resume = salt && claimId ? await loadResume(claimId, salt) : null;
-    if (resume?.phrase) {
+    if (walletEarly && walletEarly.accountId === record.payout_account) {
+      activeSigner = walletEarly;
+      payoutEl.value = walletEarly.accountId;
+    } else if (resume?.phrase) {
       activePayout = await accountFromPhrase(resume.phrase);
       payoutEl.value = resume.payoutAccount || activePayout.account;
     }
@@ -387,7 +458,9 @@ async function main() {
 
   if (claimId && salt) {
     const resume = await loadResume(claimId, salt);
-    if (resume?.phrase) {
+    if (walletEarly) {
+      payoutEl.value = walletEarly.accountId;
+    } else if (resume?.phrase) {
       activePayout = await accountFromPhrase(resume.phrase);
       payoutEl.value = activePayout.account;
       recoveryEl.textContent = "This browser restored the payout account from the saved recovery phrase.";

@@ -16,6 +16,7 @@ pub struct MockWrap {
     pub label: String,
     balances: LookupMap<AccountId, u128>,
     registered: LookupMap<AccountId, bool>,
+    deposits: LookupMap<AccountId, u128>,
     fail_next_deposit: bool,
     fail_next_transfer: bool,
 }
@@ -28,6 +29,7 @@ impl MockWrap {
             label: "SIMULATED local mock. Not wrap.near.".to_string(),
             balances: LookupMap::new(b"b"),
             registered: LookupMap::new(b"r"),
+            deposits: LookupMap::new(b"d"),
             fail_next_deposit: false,
             fail_next_transfer: false,
         }
@@ -51,11 +53,38 @@ impl MockWrap {
     ) -> serde_json::Value {
         let _ = registration_only;
         let account = account_id.unwrap_or_else(env::predecessor_account_id);
-        self.registered.insert(account, true);
+        self.registered.insert(account.clone(), true);
+        let current = self.deposits.get(&account).copied().unwrap_or(0);
+        self.deposits
+            .insert(account, current + env::attached_deposit().as_yoctonear());
         serde_json::json!({
             "total": env::attached_deposit().as_yoctonear().to_string(),
             "available": "0",
         })
+    }
+
+    /// SIMULATED storage_unregister. Returns the recorded mock deposit.
+    /// This is not wrap.near.
+    #[payable]
+    pub fn storage_unregister(&mut self, force: Option<bool>) -> Promise {
+        let _ = force;
+        assert_eq!(
+            env::attached_deposit().as_yoctonear(),
+            1,
+            "storage_unregister requires 1 yoctoNEAR"
+        );
+        let account = env::predecessor_account_id();
+        assert!(
+            self.registered.get(&account).copied().unwrap_or(false),
+            "account is not registered"
+        );
+        let balance = self.balances.get(&account).copied().unwrap_or(0);
+        assert_eq!(balance, 0, "wrapped balance must be zero before unregister");
+        let deposit = self.deposits.get(&account).copied().unwrap_or(0);
+        self.registered.remove(&account);
+        self.deposits.remove(&account);
+        self.balances.remove(&account);
+        Promise::new(account).transfer(NearToken::from_yoctonear(deposit))
     }
 
     #[payable]

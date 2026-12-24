@@ -18,6 +18,7 @@ export function createShieldProxy(options = {}) {
     if (!apiKey) throw new Error("ONE_CLICK_API_KEY is required for a live confidential quote");
 
     if (kind === "quote") {
+      const onward = input.depositType === "CONFIDENTIAL_INTENTS";
       return postJson(`${baseUrl}/v0/quote`, {
         dry: false,
         swapType: "EXACT_INPUT",
@@ -25,9 +26,9 @@ export function createShieldProxy(options = {}) {
         originAsset: "nep141:wrap.near",
         destinationAsset: "nep141:wrap.near",
         amount: String(input.amount),
-        depositType: "INTENTS",
+        depositType: onward ? "CONFIDENTIAL_INTENTS" : "INTENTS",
         recipientType: "CONFIDENTIAL_INTENTS",
-        refundType: "INTENTS",
+        refundType: onward ? "CONFIDENTIAL_INTENTS" : "INTENTS",
         recipient: input.recipient,
         refundTo: input.refundTo,
         deadline: input.deadline,
@@ -109,6 +110,7 @@ const mockStore = {
 function mockProxy(kind, input, store) {
   if (kind === "quote") {
     const depositAddress = `mock-deposit-${store.quotes.size + 1}.near`;
+    const onward = input.depositType === "CONFIDENTIAL_INTENTS";
     const quote = {
       quote: {
         amountIn: String(input.amount),
@@ -119,12 +121,14 @@ function mockProxy(kind, input, store) {
         amount: String(input.amount),
         recipient: input.recipient,
         refundTo: input.refundTo,
-        depositType: "INTENTS",
+        depositType: onward ? "CONFIDENTIAL_INTENTS" : "INTENTS",
         recipientType: "CONFIDENTIAL_INTENTS",
-        refundType: "INTENTS",
+        refundType: onward ? "CONFIDENTIAL_INTENTS" : "INTENTS",
       },
       simulated: true,
-      label: "SIMULATED mock 1Click quote. Not Confidential Intents.",
+      label: onward
+        ? "SIMULATED mock 1Click onward quote. Not Confidential Intents."
+        : "SIMULATED mock 1Click quote. Not Confidential Intents.",
     };
     store.quotes.set(depositAddress, quote);
     store.jobs.set(depositAddress, {
@@ -132,6 +136,7 @@ function mockProxy(kind, input, store) {
       amount: String(input.amount),
       recipient: input.recipient,
       refundTo: input.refundTo,
+      onward,
       submitted: false,
     });
     return quote;
@@ -139,11 +144,14 @@ function mockProxy(kind, input, store) {
   if (kind === "generate-intent") {
     const job = store.jobs.get(input.depositAddress);
     if (!job) throw new Error("unknown mock deposit address");
+    const token = job.onward
+      ? "imt:51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a75e313e41665de7cbe:nep141:wrap.near"
+      : "nep141:wrap.near";
     return {
       intent: {
         standard: "nep413",
         payload: {
-          recipient: "intents.near",
+          recipient: job.onward ? "intents.far" : "intents.near",
           nonce: Buffer.alloc(32, 7).toString("base64"),
           message: JSON.stringify({
             deadline: new Date(Date.now() + 3600_000).toISOString(),
@@ -152,7 +160,7 @@ function mockProxy(kind, input, store) {
               {
                 intent: "transfer",
                 receiver_id: input.depositAddress,
-                tokens: { "nep141:wrap.near": job.amount },
+                tokens: { [token]: job.amount },
               },
             ],
           }),
@@ -171,6 +179,10 @@ function mockProxy(kind, input, store) {
       job.status = input.forceStatus;
     } else {
       job.status = "SUCCESS";
+      if (job.onward && job.refundTo) {
+        const source = BigInt(store.balances.get(job.refundTo) || "0");
+        store.balances.set(job.refundTo, (source - BigInt(job.amount)).toString());
+      }
       const current = BigInt(store.balances.get(job.recipient) || "0");
       store.balances.set(job.recipient, (current + BigInt(job.amount)).toString());
     }

@@ -6,5 +6,6 @@
   "rpcUrl": "https://rpc.testnet.fastnear.com",
   "attestationMode": "tdx",
   "pccsUrl": "https://api.trustedservices.intel.com",
-  "payoutRoute": "confidential-intents"
+  "payoutRoute": "confidential-intents",
+  "usualAccount": ""
 }
