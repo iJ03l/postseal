@@ -213,7 +213,7 @@ node packages/cli/src/postseal.mjs e2e /tmp/postseal-e2e
 node packages/cli/src/postseal.mjs verify /tmp/postseal-e2e/receipt.json --rpc https://rpc.testnet.fastnear.com --rpc2 https://rpc.testnet.near.org --html /tmp/postseal-e2e/results.html
 ```
 
-The testnet run on 2026-12-24 used a synthetic token, the dstack simulator, and a mock payout. The checker printed `INCOMPLETE`. That is not a pass. A testnet run cannot show a full PASS, because `intents.near` is mainnet only.
+The testnet run on 2026-12-24 used a synthetic token, the dstack simulator, and a mock payout. The checker printed `INCOMPLETE` and exited 1. That is not a pass. A testnet run cannot show a full PASS, because `intents.near` is mainnet only. Real Google login, real TDX, and a mainnet payout were not run.
 
 ```text
 overall INCOMPLETE
@@ -232,12 +232,14 @@ private_leg: NOT RUN
 refund: REAL
 attestation: SIMULATED
 operator: REAL
-negatives: FAILED
+negatives: REAL
 ```
 
-The negative transactions were rejected on chain. The checker marked that step FAILED because the testnet RPC status reports an unreachable trap and does not include the contract panic text, so the exact contract error cannot be matched from the RPC result. The private leg is NOT RUN. Public chain data cannot confirm a confidential balance. The recipient would have to authenticate and read that balance. This checker never reports the private leg as verified on chain.
+The eight negative transactions were rejected, and the checker matched each logged contract error. The private leg is NOT RUN. Public chain data cannot confirm a confidential balance. The recipient would have to authenticate and read that balance. This checker never reports the private leg as verified on chain.
 
-Contract: [`postseal-escrow-9f38f4d7.testnet`](https://explorer.testnet.near.org/accounts/postseal-escrow-9f38f4d7.testnet). Create: [Tx](https://explorer.testnet.near.org/transactions/4LX4HUhb5mgTCJJZRZA3L7TJE7HHHr5Sh9Uut62PRaWe). Claim: [Tx](https://explorer.testnet.near.org/transactions/J1SHMvTnkZaWMwb2qfHn8a2Mi5xUuKCESAXMVeuHHhDp). Refund: [Tx](https://explorer.testnet.near.org/transactions/AETvimcR6LVB6jmRFADeNoZoeWwo88gqEvHkurx46CZ6).
+Contract: [`postseal-escrow-1e2d2221.testnet`](https://explorer.testnet.near.org/accounts/postseal-escrow-1e2d2221.testnet). Create: [Tx](https://explorer.testnet.near.org/transactions/87mtadsoJRV3m7k6WS6eiMA2XWLnSLFDVwkrBDZHoPVM). Claim: [Tx](https://explorer.testnet.near.org/transactions/3fPW83FfayiZxbPnsBSMcpMydZ9BpnYtz9TyhWmatkRL). Refund: [Tx](https://explorer.testnet.near.org/transactions/As1jbMAtaQtRxYuDeUT2QoJTwgRNZ5Ab24eemwfWvj3Y).
+
+Negative checks: [refund before expiry](https://explorer.testnet.near.org/transactions/F1tu3zRhVWJQyCSC8iUQnmoYxLtaHtEDRmNWEr4PkwWb), [replayed claim](https://explorer.testnet.near.org/transactions/3NjXgeTL676aYrKoEhaDoTkgy5bKHErr4Dny46mUt39q), [changed payout](https://explorer.testnet.near.org/transactions/CPrJWEHeyzcr6VoFHoDEpmeKyRyF9QStHuUyGAyTr5Xe), [wrong Google account](https://explorer.testnet.near.org/transactions/9yQyKhFRDohnKsJdTVrVyZ4tYCiqyvSzKpTH8nM6ixU6), [wrong client ID](https://explorer.testnet.near.org/transactions/DXQ5cxu5tGWahepPwHnEJNp5JWJxs2PxoBfjQ6vZvWMY), [expired token](https://explorer.testnet.near.org/transactions/Cs9m6BYbEPdPvJYXDpp6GRRJLrXGY8HX6dreCKqreJ6G), [claim after refund](https://explorer.testnet.near.org/transactions/6J5zNAG8axwQLL74yrJWrBTtkg6EnGDepQTi9rf2DP4C), [rogue Google key](https://explorer.testnet.near.org/transactions/9Vf4rFbHiYxi8Y37vVHz9Zm75NwNYENWswDYR79yaDzm).
 
 ---
 
