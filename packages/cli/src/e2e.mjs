@@ -28,12 +28,19 @@ function errorText(error, outcome) {
 }
 
 async function faucet(accountId, publicKey) {
-  const response = await fetch("https://helper.testnet.near.org/account", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ newAccountId: accountId, newAccountPublicKey: publicKey }),
-  });
-  if (!response.ok) throw new Error(`faucet failed for ${accountId}: ${response.status}`);
+  let lastStatus = 0;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const response = await fetch("https://helper.testnet.near.org/account", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ newAccountId: accountId, newAccountPublicKey: publicKey }),
+    });
+    if (response.ok) return;
+    lastStatus = response.status;
+    if (response.status !== 429) break;
+    await new Promise((resolve) => setTimeout(resolve, 4000 * 2 ** attempt));
+  }
+  throw new Error(`faucet failed for ${accountId}: ${lastStatus}`);
 }
 
 function commitmentHex(salt, email) {
