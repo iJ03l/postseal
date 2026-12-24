@@ -122,7 +122,7 @@ async fn confidential_setup(prefix: &str) -> anyhow::Result<Setup> {
 
     let escrow = root
         .create_subaccount(&format!("{prefix}e"))
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;
@@ -156,7 +156,7 @@ async fn confidential_setup(prefix: &str) -> anyhow::Result<Setup> {
 
     let sender = root
         .create_subaccount(&format!("{prefix}s"))
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;
@@ -530,7 +530,7 @@ async fn payment_created_before_rotation_stays_claimable() -> anyhow::Result<()>
     mock.call(mock.id(), "new").transact().await?.into_result()?;
     let escrow = root
         .create_subaccount("rogue")
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;
@@ -648,7 +648,7 @@ async fn google_key_delay_blocks_immediate_activation() -> anyhow::Result<()> {
     let root = worker.root_account()?;
     let escrow = root
         .create_subaccount("delay")
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;
@@ -692,7 +692,7 @@ async fn locked_account_rejects_redeploy() -> anyhow::Result<()> {
     let root = worker.root_account()?;
     let escrow = root
         .create_subaccount("locked")
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;

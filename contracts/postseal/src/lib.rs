@@ -596,28 +596,34 @@ impl Postseal {
         public_inputs: Vec<String>,
     ) {
         let claim_id = claim_id.0;
-        let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
-        assert_eq!(record.payout_status, STATUS_OPEN, "claim is not open");
-        assert!(!record.claimed, "already claimed");
-        assert!(!record.refunded, "already refunded");
-        assert!(env::block_timestamp() < record.expiry_ns.0, "claim expired");
-
-        let nullifier_hex = claim_id.to_string();
-        assert!(
-            self.used_nullifiers.get(&nullifier_hex).is_none(),
-            "proof replay"
+        let mut record = self
+            .claims
+            .get(&claim_id)
+            .cloned()
+            .unwrap_or_else(|| fail("unknown claim"));
+        require(record.payout_status == STATUS_OPEN, "claim is not open");
+        require(!record.claimed, "already claimed");
+        require(!record.refunded, "already refunded");
+        require(
+            env::block_timestamp() < record.expiry_ns.0,
+            "claim expired",
         );
 
-        assert_eq!(
-            public_inputs.len(),
-            CLAIM_PUBLIC_INPUTS,
-            "claim proof must have 25 public inputs"
+        let nullifier_hex = claim_id.to_string();
+        require(
+            self.used_nullifiers.get(&nullifier_hex).is_none(),
+            "proof replay",
+        );
+
+        require(
+            public_inputs.len() == CLAIM_PUBLIC_INPUTS,
+            "claim proof must have 25 public inputs",
         );
 
         let modulus_hex = modulus_hex_from_limbs(&public_inputs[1..1 + RSA_LIMBS]);
-        assert!(
+        require(
             self.modulus_is_claimable(&modulus_hex),
-            "RSA modulus is not a current or recently retired key"
+            "RSA modulus is not a current or recently retired key",
         );
 
         let expected = expected_claim_inputs(
@@ -628,10 +634,13 @@ impl Postseal {
             env::block_timestamp(),
             &public_inputs,
         );
-        assert_eq!(public_inputs, expected, "public inputs do not match this claim");
-        assert!(
+        require(
+            public_inputs == expected,
+            "public inputs do not match this claim",
+        );
+        require(
             verify_groth16(&self.vk, &proof, &public_inputs),
-            "invalid proof"
+            "invalid proof",
         );
 
         if self.payout_route == PAYOUT_CONFIDENTIAL {
@@ -723,18 +732,21 @@ impl Postseal {
 
     pub fn refund(&mut self, claim_id: U64) {
         let claim_id = claim_id.0;
-        let mut record = self.claims.get(&claim_id).cloned().expect("unknown claim");
-        assert_eq!(
-            env::predecessor_account_id(),
-            record.sender,
-            "only sender can refund"
+        let mut record = self
+            .claims
+            .get(&claim_id)
+            .cloned()
+            .unwrap_or_else(|| fail("unknown claim"));
+        require(
+            env::predecessor_account_id() == record.sender,
+            "only sender can refund",
         );
-        assert_eq!(record.payout_status, STATUS_OPEN, "claim is not open");
-        assert!(!record.claimed, "already claimed");
-        assert!(!record.refunded, "already refunded");
-        assert!(
+        require(record.payout_status == STATUS_OPEN, "claim is not open");
+        require(!record.claimed, "already claimed");
+        require(!record.refunded, "already refunded");
+        require(
             env::block_timestamp() >= record.expiry_ns.0,
-            "claim has not expired"
+            "claim has not expired",
         );
         record.refunded = true;
         record.payout_status = STATUS_REFUNDED.to_string();
@@ -1281,6 +1293,19 @@ fn deposit_fully_used() -> bool {
     }
 }
 
+/// Public RPC status hides the panic text. The same message is logged so a
+/// checker can match the exact contract error from the transaction receipt.
+fn fail(message: &str) -> ! {
+    env::log_str(message);
+    env::panic_str(message);
+}
+
+fn require(condition: bool, message: &str) {
+    if !condition {
+        fail(message);
+    }
+}
+
 fn emit_event(event: &str, data: serde_json::Value) {
     env::log_str(&format!(
         "EVENT_JSON:{}",
@@ -1313,10 +1338,10 @@ fn expected_claim_inputs(
 
     let min_exp: u64 = public_inputs[24].parse().expect("minExp");
     let now_secs = block_timestamp_ns / 1_000_000_000;
-    assert!(min_exp <= now_secs, "minExp is in the future");
-    assert!(
+    require(min_exp <= now_secs, "minExp is in the future");
+    require(
         now_secs - min_exp <= MIN_EXP_MAX_AGE_SECS,
-        "minExp is too old"
+        "minExp is too old",
     );
 
     let mut expected = Vec::with_capacity(CLAIM_PUBLIC_INPUTS);

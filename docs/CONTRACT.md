@@ -18,11 +18,11 @@ A shared contract run by this project is rejected. That would leave a hidden tru
 
 ## Who updates Google keys
 
-Google rotates the RSA keys that sign ID tokens. The integrator's `key_admin` proposes the new moduli with `set_google_moduli`. The new list stays pending until `key_delay_ns` has passed. Anyone can then call `activate_google_moduli`. Production init defaults that delay to 24 hours. A `test-fakes` init defaults it to 0.
+Google rotates the RSA keys that sign ID tokens. A production deployment rejects `set_google_moduli`. Anyone may call `propose_google_moduli_from_quote` with a TDX quote, Intel collateral, and the new moduli. The contract verifies the quote, requires status UpToDate, requires the pinned image measurements, and requires the quote report data to bind the contract account, the update nonce, and the new moduli. The new list stays pending until `key_delay_ns` has passed. Anyone can then call `activate_google_moduli`. Production init defaults that delay to 24 hours. A `test-fakes` init keeps the admin path and defaults the delay to 0.
 
-A claim accepts a modulus that is currently active, or a modulus retired within the grace window. Production grace is 7 days. A payment created before a rotation stays claimable with the new Google key, and a token signed just before rotation stays claimable with the retired key until grace ends.
+A claim accepts a modulus that is currently active, or a modulus retired within the grace window. Production grace is 7 days. A payment created before a rotation stays claimable with a retired key until grace ends. A new Google token needs the new key, so a late update still fails closed.
 
-If the update is late, claims whose tokens use a new key fail closed. The proof still has to match a modulus in that payment's snapshot.
+A successful attested update has not been run. That needs a quote from the published image whose report data this project controls. The published sample quote used for the verifier measurement is from someone else's machine and is OutOfDate, so production rejects it for a key update.
 
 This project does not hold `key_admin` on an integrator deployment.
 
@@ -45,7 +45,9 @@ On a valid claim the contract marks the payment `paying`. It wraps the deposit a
 
 A failed wrap or deposit leaves the claim `payout_failed`. Anyone can call `retry_payout`. The recipient path can call `recover_to_recipient`. After a failed deposit, recovery credits the bound payout account on the public intents ledger. Only the sender can call `refund_failed_payout`, and only after the recipient recovery window. Production sets that window to 7 days.
 
-The live shield against `intents.near` is not run yet. Testnet has no `intents.near`.
+The live credit on `intents.near` is not run yet. Testnet has no `intents.near`.
+
+A rejected call logs the same panic text that the contract asserts. Public RPC status hides that text and reports an unreachable trap, so a checker matches the logged contract error.
 
 ## Locking the deployment
 

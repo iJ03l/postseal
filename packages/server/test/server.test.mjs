@@ -11,6 +11,8 @@ const complete = {
   CORS_ORIGINS: "https://claim.integrator.example",
   DSTACK_ENDPOINT: "/var/run/dstack.sock",
   CONTRACT_ID: "escrow.integrator.near",
+  POSTSEAL_TLS_CERT: "/etc/postseal/tls.crt",
+  POSTSEAL_TLS_KEY: "/etc/postseal/tls.key",
 };
 
 test("production server lists missing integrator settings", () => {
@@ -19,6 +21,8 @@ test("production server lists missing integrator settings", () => {
     "CORS_ORIGINS",
     "DSTACK_ENDPOINT",
     "CONTRACT_ID",
+    "POSTSEAL_TLS_CERT",
+    "POSTSEAL_TLS_KEY",
   ]);
 });
 

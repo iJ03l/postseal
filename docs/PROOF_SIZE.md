@@ -67,6 +67,8 @@ The 4x CPU throttle is a rough stand-in for a slower phone CPU. It is not a real
 
 ## Phone result
 
+The chosen claim path is the server prover. Phone browser proving is not a product requirement. The measurement stays here.
+
 A phone cannot yet be expected to make this proof in the browser. The working target was under 1 GB peak memory and under 60 seconds in the browser. The best browser run that still uses a circuit large enough for the current synthetic flow missed the memory target. The lighter 640-byte circuit finished in 39.676 seconds without throttling, and still used several GiB. With a 4x CPU throttle it took 112.167 seconds.
 
 The best remaining option for a phone user today is to generate the proof on a server the recipient trusts, or to ship a native prover later and measure it on a real phone. A server prover sees the ID token and the email. That is the privacy cost. A native prover such as rapidsnark was under 1 GB on this VM, but it was not run on a phone, and the proving key is still hundreds of megabytes.

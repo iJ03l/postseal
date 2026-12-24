@@ -1,0 +1,9 @@
+{
+  "label": "Reproducible claim page hashes. Compare these with a published build.",
+  "files": {
+    "claim.html": "2b49788d3f6157602bba05d2b302cff4932080dd38118404dd2a7d599b80c727",
+    "claim.js": "5a8a6ff353788f54bffc89a1996a761011eb829868bde1a60b799030122e1040",
+    "vendor/dcap-qvl-web.js": "3a61f9a0a8af2d07f1b69f884d747f14942dbf27670801e4f57ac272ee8aed63",
+    "vendor/dcap-qvl-web_bg.wasm": "0583364c30741259992dd12055e2439e006ca234f7d13be4c77b436f242a9dc1"
+  }
+}

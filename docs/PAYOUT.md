@@ -41,12 +41,12 @@ The 1Click client is real request code. It is not run against mainnet in this ch
 | Remove full access keys after deploy | A stolen full access key cannot redeploy the contract. | The deployer must delete those keys. A function-call key can remain if one is required. The contract cannot delete account keys itself. |
 | Fix the verifying key at init | Nobody can swap in a verifier that accepts forged proofs. | A ceremony change needs a new deployment. Open payments on the old deployment stay on the old verifying key. |
 
-This repository implements all four controls that shrink the admin gap: delayed key activation, per-payment key snapshot, immutable verifying key, and a CLI check that reports whether the contract account still has a full access key.
+This repository implements delayed key activation, attested production key updates, a grace window for retired keys, an immutable verifying key, and a CLI check that reports whether the contract account still has a full access key. A per-payment key snapshot was removed because a payment that outlives a Google rotation would otherwise become unclaimable.
 
 ## What remains possible
 
-- `key_admin` can still add a key that becomes usable after the delay, for payments created after that key is in the payment snapshot.
+- A production key update still trusts the pinned TDX image. The contract cannot see the enclave fetch Google's keys itself.
 - An unlocked contract account can still be redeployed by whoever holds a full access key.
-- The private bridge and FAR operators can see confidential state. The public shield memo names the recipient.
+- The public intents credit names the payout account and the amount. A later shield by the claimant is a separate step.
 - The live credit to the claimant on `intents.near` is not run yet. Testnet has no `intents.near`.
-- Production Google key updates are rejected until an attested enclave path lands.
+- A successful attested Google key update is not run yet.

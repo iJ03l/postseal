@@ -26,7 +26,7 @@ async fn production_wasm_rejects_synthetic_registry_and_mock_intents() -> anyhow
     let root = worker.root_account()?;
     let escrow = root
         .create_subaccount("prodclosed")
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;

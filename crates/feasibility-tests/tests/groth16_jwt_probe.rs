@@ -21,7 +21,7 @@ async fn sandbox_probe_verifies_opening_vk_shape() -> anyhow::Result<()> {
     let vk = verifying_key_json(&keys.verifying_key);
     let escrow = root
         .create_subaccount("probe")
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;

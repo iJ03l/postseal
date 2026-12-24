@@ -47,6 +47,10 @@ test("published vectors match the core SDK", async () => {
   });
   assert.equal(link, vectors.claim_link.url);
   assert.deepEqual(parseClaimLink(link).saltHex, vectors.commitment.salt_hex);
+  assert.throws(
+    () => parseClaimLink(link.replace("#", "?")),
+    /fragment|salt/,
+  );
 });
 
 test("pay refuses a deployment check by default and does not send", async () => {

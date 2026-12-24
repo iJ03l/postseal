@@ -74,9 +74,9 @@ A sender who wants to pay an email address usually needs the recipient to alread
 - **Salted email commitment:** the sender locks funds against `sha256` of a domain tag, a 32-byte salt, and the normalized email. The salt stays in the claim link. The chain stores the commitment, not the email.
 - **Google proof bound to one payout:** the recipient signs in with Google and proves control of that email. The proof nonce is bound to the claim id and one payout account. A proof made for one account cannot pay another.
 - **Audience fixed on the payment:** the Google client ID is stored when the payment is created. A proof for a different app cannot claim it.
-- **Contract payout:** a valid claim stays unpaid until the contract wrap, deposit, and shield succeed. A failed payout can be retried, recovered to the bound recipient, or refunded to the sender.
+- **Contract payout:** a valid claim stays unpaid until the contract wraps the deposit and credits the bound payout account on the public intents ledger. A failed payout can be retried, recovered to the bound recipient, or refunded to the sender after the recovery window.
 - **Refund if nobody claims:** after expiry, only the sender can take the deposit back.
-- **Delayed Google keys:** a new modulus list stays pending, and each payment snapshots the keys that were active when it was created.
+- **Google keys:** a production key update needs a TDX quote bound to the pinned image. A new modulus list stays pending until the delay ends. A claim accepts a current key or a key retired within the grace window.
 - **Integrator-run server:** the prover is meant to run in the integrator's own TDX machine. The client checks the quote before it sends a Google token.
 
 ### Why NEAR
@@ -110,12 +110,12 @@ The claim proof is a Groth16 proof. NEAR verifies it with the `alt_bn128` host f
                                 │ claim(proof, payout account)
 ┌───────────────────────────────▼────────────────────────────────────┐
 │  Integrator's NEAR contract                                        │
-│  • check the proof, audience, key snapshot, and payout nonce       │
-│  • wrap, deposit to itself, and shield                             │
-│  • claim stays unpaid until the shield callback succeeds           │
+│  • check the proof, audience, claimable keys, and payout nonce     │
+│  • wrap, then credit the bound payout account on intents           │
+│  • claim stays unpaid until that public credit succeeds            │
 │  • refund the sender after expiry if nobody claimed                │
 └───────────────────────────────┬────────────────────────────────────┘
-                                │ wrap, deposit, shield
+                                │ wrap, then public intents credit
 ┌───────────────────────────────▼────────────────────────────────────┐
 │  NEAR Intents payout                               [not run live]  │
 │  • wrap.near, then intents.near, then Confidential Intents         │
@@ -134,13 +134,15 @@ Source: [`contracts/postseal/src/lib.rs`](contracts/postseal/src/lib.rs).
 
 - [`new`](contracts/postseal/src/lib.rs): store the owner, key admin, verifying key, audience, registry kind, moduli, payout route, and key delay.
 - [`prepare_payout`](contracts/postseal/src/lib.rs): register the contract on the wrap account before the first confidential claim.
-- [`create_claim`](contracts/postseal/src/lib.rs): lock the attached deposit against a commitment, expiry, audience, and key snapshot.
+- [`create_claim`](contracts/postseal/src/lib.rs): lock the attached deposit against a commitment, expiry, and audience.
 - [`claim`](contracts/postseal/src/lib.rs): verify the claim proof and start the bound payout. The claim stays unpaid until the payout succeeds.
 - [`retry_payout`](contracts/postseal/src/lib.rs): resume a failed payout. A paid claim cannot be paid again.
 - [`recover_to_recipient`](contracts/postseal/src/lib.rs): send a failed payout to the bound recipient as a public balance.
 - [`refund_failed_payout`](contracts/postseal/src/lib.rs): return a failed payout to the sender.
 - [`refund`](contracts/postseal/src/lib.rs): return an unclaimed deposit to the sender after expiry.
-- [`set_google_moduli`](contracts/postseal/src/lib.rs): propose Google RSA moduli. Only `key_admin` can call it, and only on a Google registry. The list stays pending until the delay ends.
+- [`set_google_moduli`](contracts/postseal/src/lib.rs): rejected by the production build. The `test-fakes` build keeps this admin path for local delay tests.
+- [`pin_image_measurements`](contracts/postseal/src/lib.rs): pin the TDX image measurements once.
+- [`propose_google_moduli_from_quote`](contracts/postseal/src/lib.rs): propose Google RSA moduli from a verified TDX quote. The list stays pending until the delay ends.
 - [`activate_google_moduli`](contracts/postseal/src/lib.rs): activate pending Google moduli after the delay.
 - [`set_synthetic_moduli`](contracts/postseal/src/lib.rs): replace the synthetic test moduli. Rejected on a Google registry.
 - [`get_claim`](contracts/postseal/src/lib.rs): return one claim record, or null.
@@ -156,9 +158,9 @@ Source: [`contracts/postseal/src/lib.rs`](contracts/postseal/src/lib.rs).
 
 ### State & Proof
 
-- A claim record stores `sender`, `commitment_hex`, `amount`, `expiry_ns`, `claimed`, `refunded`, `audience`, `payout_status`, `payout_account`, and `allowed_moduli`.
+- A claim record stores `sender`, `commitment_hex`, `amount`, `expiry_ns`, `claimed`, `refunded`, `audience`, `payout_status`, `payout_account`, `payout_step`, and `payout_attempt`.
 - The claim proof has 25 public inputs: the public key hash, 17 RSA limbs, the commitment halves, the audience hash halves, the payout nonce halves, and `minExp`.
-- The contract rebuilds the commitment, audience, and payout nonce checks from the stored claim. It accepts a modulus only when that modulus is in the payment key snapshot.
+- The contract rebuilds the commitment, audience, and payout nonce checks from the stored claim. It accepts a modulus that is currently active, or a modulus retired within the grace window.
 - The Groth16 verifier is in [`contracts/postseal/src/groth16.rs`](contracts/postseal/src/groth16.rs).
 - The email, the salt, and the ID token are not written to the contract.
 
@@ -201,6 +203,41 @@ Proof time and memory, from [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md) and [
 - **Server, CLI, and webhook tests:** `npm test --prefix packages/server`, `npm test --prefix packages/cli`, and `npm test --prefix packages/webhooks`.
 - **Production fail-closed checks:** `node tests/production_fail_closed.mjs`.
 - **Spec vectors:** `node conformance/run.mjs`.
+
+### Verify it yourself
+
+`postseal e2e` runs create, sign-in, prove, claim, payout, and a separate refund, then writes a receipt. `postseal verify <receipt>` is a separate read-only checker. It treats the receipt as untrusted, reads the chain through an RPC you pick, and can compare a second RPC. It does not call the integrator prover.
+
+```bash
+node packages/cli/src/postseal.mjs e2e /tmp/postseal-e2e
+node packages/cli/src/postseal.mjs verify /tmp/postseal-e2e/receipt.json --rpc https://rpc.testnet.fastnear.com --rpc2 https://rpc.testnet.near.org --html /tmp/postseal-e2e/results.html
+```
+
+The testnet run on 2026-12-24 used a synthetic token, the dstack simulator, and a mock payout. The checker printed `INCOMPLETE`. That is not a pass. A testnet run cannot show a full PASS, because `intents.near` is mainnet only.
+
+```text
+overall INCOMPLETE
+receipt: REAL
+code_hash: SIMULATED
+build_from_commit: REAL
+contract_locked: REAL
+verifying_key: REAL
+google_keys: SIMULATED
+create: REAL
+claim: REAL
+prove: REAL
+sign_in: SIMULATED
+payout: SIMULATED
+private_leg: NOT RUN
+refund: REAL
+attestation: SIMULATED
+operator: REAL
+negatives: FAILED
+```
+
+The negative transactions were rejected on chain. The checker marked that step FAILED because the testnet RPC status reports an unreachable trap and does not include the contract panic text, so the exact contract error cannot be matched from the RPC result. The private leg is NOT RUN. Public chain data cannot confirm a confidential balance. The recipient would have to authenticate and read that balance. This checker never reports the private leg as verified on chain.
+
+Contract: [`postseal-escrow-9f38f4d7.testnet`](https://explorer.testnet.near.org/accounts/postseal-escrow-9f38f4d7.testnet). Create: [Tx](https://explorer.testnet.near.org/transactions/4LX4HUhb5mgTCJJZRZA3L7TJE7HHHr5Sh9Uut62PRaWe). Claim: [Tx](https://explorer.testnet.near.org/transactions/J1SHMvTnkZaWMwb2qfHn8a2Mi5xUuKCESAXMVeuHHhDp). Refund: [Tx](https://explorer.testnet.near.org/transactions/AETvimcR6LVB6jmRFADeNoZoeWwo88gqEvHkurx46CZ6).
 
 ---
 
@@ -292,8 +329,7 @@ Paying an email before the recipient has signed up is not new. Privy and similar
 
 ## What's Next
 
-- Run a real Google login, real TDX attestation, and a live Confidential Intents payout.
-- Stop treating a treasury transfer as paid. Credit the claimant on the public intents ledger, then let the claimant shield.
+- Run a real Google login, real TDX attestation, and a live public intents credit.
 - Replace the single-machine setup keys with a multi-party ceremony.
 - Get an independent review before anyone uses this with other people's money.
 
@@ -301,18 +337,18 @@ Paying an email before the recipient has signed up is not new. Privy and similar
 
 ## Known Limits
 
-The contract payout and key controls are in the tree. The live shield is not run yet.
+The contract payout and key controls are in the tree. The live intents credit is not run yet.
 
-- **A live Confidential Intents payout has not been run.** The contract now credits the claimant on the public intents ledger and marks the claim paid only after that credit succeeds. A treasury shield is not treated as paid. Local tests used mock wrap and mock intents, labelled SIMULATED. Testnet has no `intents.near`, so the live credit is not run yet.
-- **Production Google key updates are not finished.** Production rejects `key_admin` updates. An attested enclave update path is not in the contract yet, so a production deployment cannot rotate Google keys until that path lands. Local tests use the `test-fakes` admin path. A payment created before a rotation stays claimable during a 7 day grace window.
-- **An unlocked contract account can still be redeployed.** Whoever holds a full access key can replace the code. The CLI check reports whether any full access key remains.
+- **A live Confidential Intents payout has not been run.** The contract credits the claimant on the public intents ledger and marks the claim paid only after that credit succeeds. A treasury shield is not treated as paid. Local tests used mock wrap and mock intents, labelled SIMULATED. Testnet has no `intents.near`, so the live credit is not run yet.
+- **A successful attested Google key update has not been run.** Production rejects `key_admin` updates. The contract accepts `propose_google_moduli_from_quote` only after a TDX quote matches the pinned image and the bound report data. That success path needs a quote from the published image. The published sample quote is from someone else's machine and is OutOfDate, so production rejects it. Local tests use the `test-fakes` admin path. A retired key stays claimable during a 7 day grace window.
+- **An unlocked contract account can still be redeployed.** Whoever holds a full access key can replace the code. The SDK refuses a payment to an unlocked account. The CLI check reports whether any full access key remains. The lock command refuses mainnet and was not run on a valuable account.
 - Not run with a real Google login, real TDX hardware, or a live Confidential Intents payout.
-- The Groth16 keys in this repository come from a single-machine setup, not a multi-party ceremony.
-- No independent security review.
-- Public on chain: the amount, the time, the sender, the payout account, the claim id, the commitment, the audience, and the proof public signals. The shield memo names the recipient account.
+- The Groth16 keys in this repository come from a single-machine setup, not a multi-party ceremony. PLONK setup for this circuit was killed by the memory cgroup. fflonk setup failed because the public powers of tau file was too small for this circuit. UltraHonk was not switched in.
+- No independent security review. An internal review is in `docs/INTERNAL_REVIEW.md`.
+- Public on chain: the amount, the time, the sender, the payout account, the claim id, the commitment, the audience, and the proof public signals. The claim page can create a fresh payout account so the recipient's usual account name stays off the payment. The fresh account id is still public. The public intents credit names that payout account and the amount.
 - Google only, and only Gmail or Google Workspace addresses. A third-party mailbox is out of scope.
-- A phone browser proof missed the memory target. The working claim path is the server prover.
 - Testnet cannot finish Confidential Intents, because `intents.near` is mainnet only.
+- The claim page hash check and TLS requirement reduce page tampering. They do not remove it. The same server that serves the page can also serve a matching hash file. A user who skips the attestation check can still be shown a different page. A key-bound certificate from a real TDX boot has not been run.
 
 ### Trust
 
@@ -328,8 +364,8 @@ The contract payout and key controls are in the tree. The live shield is not run
 | Salted email commitment and published test vectors | Real local checks against the spec vectors |
 | Audience fixed at payment creation | Tested with synthetic data in the local sandbox |
 | Production contract rejects synthetic registry, mock intents, a public payout route, and a payout operator | Tested in the local sandbox with the production wasm |
-| Contract wrap, deposit, shield, retry, recovery, and refund of a failed payout | Tested with synthetic data and SIMULATED wrap and intents mocks |
-| Delayed Google keys, per-payment key snapshot, and locked redeploy | Tested in the local sandbox |
+| Contract wrap, public intents credit, retry, recovery, and refund of a failed payout | Tested with synthetic data and SIMULATED wrap and intents mocks |
+| Delayed Google keys, grace window, attested quote rejection, and locked redeploy | Tested in the local sandbox. A successful attested update is not run. |
 | 1Click quote, sign, submit, and status poll | Tested against a local MOCK of the HTTP API. Live calls are not run yet |
 | Production prover and claim page refuse simulator, synthetic keys, and a payout operator | Tested locally. The production services were not started on TDX. |
 | Client refuses a token unless quote, measurements, and key binding verify | Tested with synthetic quotes. A quote that DCAP cannot verify is refused. |

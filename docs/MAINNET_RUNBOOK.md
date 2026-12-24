@@ -47,19 +47,19 @@ After deploy:
 2. Delete every full access key on the contract account.
 3. Run `node packages/cli/src/postseal.mjs check` and confirm the lock report.
 
-On claim, the contract wraps NEAR, deposits wNEAR to `intents.near` under its own account, and shields with `mt_transfer`. The claim stays unpaid until the shield callback succeeds. The public shield memo names the recipient account. Amount, timing, and accounts stay public on the way in.
+On claim, the contract wraps NEAR and deposits wNEAR to `intents.near` with `msg` set to the bound payout account. The claim stays unpaid until that public credit succeeds. The recipient may shield later with their own signature. Amount, timing, and the payout account stay public.
 
-The live wrap, deposit, and shield are not run yet.
+The live wrap and deposit are not run yet.
 
 ## Itemised cost for one mainnet deploy and one payout
 
-Figures use the production wasm size measured after the payout and key changes: 390,519 bytes. Live protocol reads on 2026-12-24: storage `10^19` yoctoNEAR per byte, account creation charge `0.007` NEAR, gas price `100000000` yoctoNEAR per gas unit. At that gas price, 1 TGas burns `0.0001` NEAR. The buy price can be higher, and unused gas is refunded.
+Figures use the production wasm size measured after panic logging was added: 947,989 bytes. Live protocol reads on 2026-12-24: storage `10^19` yoctoNEAR per byte, account creation charge `0.007` NEAR, gas price `100000000` yoctoNEAR per gas unit. At that gas price, 1 TGas burns `0.0001` NEAR. The buy price can be higher, and unused gas is refunded.
 
 | Item | Amount | Recoverable |
 | --- | --- | --- |
 | Create escrow account | 0.007 NEAR creation charge, plus gas | Creation charge is burned. Not recoverable. |
-| Contract storage for 390,519 wasm bytes | 3.90519 NEAR locked | Recoverable if the contract state is deleted and the account is emptied, minus fees. |
-| Deploy gas, estimate `0.58 + 0.13 * KiB` | about 50.16 TGas, about 0.00502 NEAR burned at the floor price | Gas is burned. Not recoverable. |
+| Contract storage for 947,989 wasm bytes | 9.47989 NEAR locked | Recoverable if the contract state is deleted and the account is emptied, minus fees. |
+| Deploy gas, estimate `0.58 + 0.13 * KiB` | about 120.94 TGas, about 0.01209 NEAR burned at the floor price | Gas is burned. Not recoverable. |
 | Init `new` gas | not measured on mainnet | Gas is burned. Not recoverable. |
 | Wrap storage on `wrap.near` | 0.00125 NEAR minimum, from the live `storage_balance_bounds` read | Often recoverable by unregistering. |
 | Sender account, if newly created | 0.007 NEAR creation charge | Burned. Not recoverable. |

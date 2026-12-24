@@ -4,7 +4,9 @@
 
 import { createPublicKey, createVerify } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { createPublicKey as createTlsPublicKey, X509Certificate } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -114,6 +116,10 @@ if (BUILD === "production") {
   }
   if (PAYOUT_OPERATOR) {
     console.error("production build refuses PAYOUT_OPERATOR");
+    process.exit(1);
+  }
+  if (!process.env.POSTSEAL_TLS_CERT || !process.env.POSTSEAL_TLS_KEY) {
+    console.error("production build requires a TLS certificate and key");
     process.exit(1);
   }
 }
@@ -452,6 +458,7 @@ function serveStatic(req, res, pathname) {
     "/allowed-measurements.json": "allowed-measurements.json",
     "/vendor/dcap-qvl-web.js": "vendor/dcap-qvl-web.js",
     "/vendor/dcap-qvl-web_bg.wasm": "vendor/dcap-qvl-web_bg.wasm",
+    "/claim-build.json": "claim-build.json",
   };
   const file = allowed[pathname];
   if (!file) return false;
@@ -472,7 +479,27 @@ function serveStatic(req, res, pathname) {
   return true;
 }
 
-const server = createServer(async (req, res) => {
+function tlsOptions() {
+  const certPath = process.env.POSTSEAL_TLS_CERT;
+  const keyPath = process.env.POSTSEAL_TLS_KEY;
+  if (!certPath || !keyPath) return null;
+  const cert = readFileSync(certPath);
+  const key = readFileSync(keyPath);
+  const expected = process.env.POSTSEAL_TLS_PUBKEY_HEX || "";
+  if (expected) {
+    const parsed = new X509Certificate(cert);
+    const raw = createTlsPublicKey(parsed.publicKey).export({ type: "spki", format: "der" });
+    const digest = raw.subarray(raw.length - 32).toString("hex");
+    if (digest !== expected && parsed.fingerprint256.replace(/:/g, "").toLowerCase() !== expected) {
+      console.error("TLS certificate public key does not match POSTSEAL_TLS_PUBKEY_HEX");
+      process.exit(1);
+    }
+  }
+  return { cert, key };
+}
+
+const tls = tlsOptions();
+async function handleRequest(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   if (req.method === "OPTIONS") {
     const origin = req.headers.origin;
@@ -608,7 +635,9 @@ const server = createServer(async (req, res) => {
       body.envelope = null;
     }
   }
-});
+}
+
+const server = tls ? createHttpsServer(tls, handleRequest) : createHttpServer(handleRequest);
 
 function shutdown() {
   wipeTempRoot();

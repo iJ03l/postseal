@@ -44,11 +44,15 @@ pub struct TdMeasurement {
 pub fn verify_tdx_quote(quote: &[u8], collateral: CollateralInput, now_secs: u64) -> TdMeasurement {
     let collateral = QuoteCollateralV3::from(collateral);
     let report = dcap_qvl::verify::rustcrypto::verify(quote, &collateral, now_secs)
-        .unwrap_or_else(|error| near_sdk::env::panic_str(&format!("quote rejected: {error}")));
-    let td = report
-        .report
-        .as_td10()
-        .unwrap_or_else(|| near_sdk::env::panic_str("quote is not a TDX report"));
+        .unwrap_or_else(|error| {
+            let message = format!("quote rejected: {error}");
+            near_sdk::env::log_str(&message);
+            near_sdk::env::panic_str(&message);
+        });
+    let td = report.report.as_td10().unwrap_or_else(|| {
+        near_sdk::env::log_str("quote is not a TDX report");
+        near_sdk::env::panic_str("quote is not a TDX report");
+    });
     TdMeasurement {
         mr_td: td.mr_td,
         rtmrs: [td.rt_mr0, td.rt_mr1, td.rt_mr2, td.rt_mr3],

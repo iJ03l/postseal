@@ -81,7 +81,7 @@ async fn sandbox_google_claim_refund_and_negative_paths() -> anyhow::Result<()> 
     let root = worker.root_account()?;
     let mock = root
         .create_subaccount("mock")
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;
@@ -90,7 +90,7 @@ async fn sandbox_google_claim_refund_and_negative_paths() -> anyhow::Result<()> 
 
     let escrow = root
         .create_subaccount("escrow")
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;
@@ -267,7 +267,7 @@ async fn sandbox_malicious_app_audience_cannot_steal_claim() -> anyhow::Result<(
     let root = worker.root_account()?;
     let escrow = root
         .create_subaccount("audattack")
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;
@@ -405,7 +405,7 @@ async fn sandbox_google_registry_rejects_synthetic_modulus() -> anyhow::Result<(
     let root = worker.root_account()?;
     let escrow = root
         .create_subaccount("googlereg")
-        .initial_balance(NearToken::from_near(10))
+        .initial_balance(NearToken::from_near(20))
         .transact()
         .await?
         .into_result()?;

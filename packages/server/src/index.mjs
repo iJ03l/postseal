@@ -6,6 +6,8 @@ export const REQUIRED_PRODUCTION_ENV = [
   "CORS_ORIGINS",
   "DSTACK_ENDPOINT",
   "CONTRACT_ID",
+  "POSTSEAL_TLS_CERT",
+  "POSTSEAL_TLS_KEY",
 ];
 
 export function missingProductionEnv(env = process.env) {

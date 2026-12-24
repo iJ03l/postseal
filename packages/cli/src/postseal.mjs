@@ -4,6 +4,8 @@
 //   node packages/cli/src/postseal.mjs init [dir]
 //   node packages/cli/src/postseal.mjs check [config.json]
 //   node packages/cli/src/postseal.mjs lock [config.json]
+//   node packages/cli/src/postseal.mjs e2e [out-dir]
+//   node packages/cli/src/postseal.mjs verify <receipt.json> [--rpc url] [--rpc2 url] [--html page.html]
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -198,6 +200,34 @@ if (command === "init") {
   await check(process.argv[3] || "postseal.config.json");
 } else if (command === "lock") {
   await lock(process.argv[3] || "postseal.config.json");
+} else if (command === "e2e") {
+  const { runE2e } = await import("./e2e.mjs");
+  await runE2e({ outDir: process.argv[3] || "/tmp/postseal-e2e" });
+} else if (command === "verify") {
+  const receiptPath = process.argv[3];
+  if (!receiptPath) fail("usage: postseal verify <receipt.json>");
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const { verifyReceipt, exitCode } = await import("./verify.mjs");
+  const { renderResultsPage } = await import("./results.mjs");
+  const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
+  const rpcFlag = process.argv.indexOf("--rpc");
+  const rpc2Flag = process.argv.indexOf("--rpc2");
+  const htmlFlag = process.argv.indexOf("--html");
+  const wasmFlag = process.argv.indexOf("--wasm");
+  if (rpcFlag < 0 || !process.argv[rpcFlag + 1]) fail("verify needs --rpc with an RPC URL you choose");
+  const result = await verifyReceipt(receipt, {
+    rpcUrl: process.argv[rpcFlag + 1],
+    rpcUrl2: rpc2Flag >= 0 ? process.argv[rpc2Flag + 1] : "",
+    wasmPath: wasmFlag >= 0 ? process.argv[wasmFlag + 1] : "",
+    repoRoot: new URL("../../..", import.meta.url).pathname,
+    buildFromCommit: wasmFlag < 0,
+  });
+  console.log(JSON.stringify(result, null, 2));
+  if (htmlFlag >= 0) {
+    writeFileSync(process.argv[htmlFlag + 1], renderResultsPage(result));
+    console.log(`wrote ${process.argv[htmlFlag + 1]}`);
+  }
+  process.exit(exitCode(result));
 } else {
-  fail("usage: postseal init [dir] | postseal check [config.json] | postseal lock [config.json]");
+  fail("usage: postseal init [dir] | postseal check [config.json] | postseal lock [config.json] | postseal e2e [out-dir] | postseal verify <receipt.json>");
 }

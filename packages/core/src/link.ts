@@ -32,8 +32,14 @@ export function parseClaimLink(url: string): ClaimLinkParts {
   } catch {
     throw new PostsealError("bad_link", "Claim link is not a URL.");
   }
+  if (parsed.search.includes("salt=")) {
+    throw new PostsealError("bad_link", "Claim link salt must stay in the fragment.");
+  }
   const fragment = parsed.hash.startsWith("#") ? parsed.hash.slice(1) : "";
-  const params = new URLSearchParams(fragment || parsed.search.slice(1));
+  if (!fragment) {
+    throw new PostsealError("bad_link", "Claim link is missing the fragment.");
+  }
+  const params = new URLSearchParams(fragment);
   const version = params.get("v");
   const network = params.get("network");
   const contract = params.get("contract");

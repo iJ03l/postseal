@@ -13,10 +13,10 @@ function setStatus(text) {
 function query() {
   const hash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : "";
   const fromHash = new URLSearchParams(hash);
-  const fromQuery = new URLSearchParams(window.location.search);
   return {
     get(key) {
-      return fromHash.get(key) || fromQuery.get(key);
+      if (new URLSearchParams(window.location.search).has("salt")) return null;
+      return fromHash.get(key);
     },
   };
 }
@@ -203,7 +203,44 @@ async function verifyAttestation(config) {
   return att;
 }
 
+async function checkPageHashes() {
+  const manifest = await fetch("./claim-build.json").then((response) => response.json());
+  for (const [file, expected] of Object.entries(manifest.files || {})) {
+    const bytes = await fetch(`./${file}`).then((response) => response.arrayBuffer());
+    const digest = hex(await crypto.subtle.digest("SHA-256", bytes));
+    if (digest !== expected) throw new Error(`claim page file ${file} does not match the published hash`);
+  }
+}
+
+async function freshPayoutAccount() {
+  const key = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key.publicKey));
+  const secret = new Uint8Array(await crypto.subtle.exportKey("pkcs8", key.privateKey));
+  const account = hex(raw);
+  localStorage.setItem(`postseal-payout-${account}`, hex(secret));
+  return { account, secret: hex(secret) };
+}
+
 async function main() {
+  try {
+    await checkPageHashes();
+  } catch (error) {
+    setStatus(String(error.message || error));
+    return;
+  }
+  const freshButton = document.getElementById("fresh-account");
+  if (freshButton) {
+    freshButton.addEventListener("click", async () => {
+      try {
+        const created = await freshPayoutAccount();
+        payoutEl.value = created.account;
+        document.getElementById("fresh-account-note").textContent =
+          `Fresh payout account ${created.account}. Save this secret key now: ${created.secret}`;
+      } catch {
+        setStatus("This browser could not create a fresh payout account. Enter an account you control.");
+      }
+    });
+  }
   const config = await fetch("./claim-config.json").then((response) => response.json());
   if (config.payoutRoute && config.payoutRoute !== "confidential-intents" && config.attestationMode === "tdx") {
     setStatus("Production payout settings are missing.");
