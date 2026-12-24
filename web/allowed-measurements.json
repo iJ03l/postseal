@@ -1,0 +1,5 @@
+{
+  "label": "SIMULATED measurement list for the local dstack simulator. Not a real TDX measurement.",
+  "measurements": ["simulated-dstack-compose"],
+  "tdx_measurements": []
+}

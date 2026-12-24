@@ -67,12 +67,16 @@ template Sha256DigestLimbs(nBytes) {
 template JwtClaimPrivate() {
     var n = 121;
     var k = 17;
-    var maxMessageLength = 1024;
+    // 1728 is the smallest SHA-256 padded cap that fits the realistic Google
+    // ID token sized in docs/SERVER_PROVER.md, including a 64-byte hd claim.
+    // 1280 is too small for that token.
+    var maxMessageLength = 1728;
     var maxB64HeaderLength = 256;
-    var maxB64PayloadLength = 768;
+    var maxB64PayloadLength = 1616;
     var maxPayloadLength = (maxB64PayloadLength * 3) \ 4;
     var maxAudLength = 80;
     var maxEmailLength = 64;
+    var maxHdLength = 64;
     var nonceLength = 64;
     var saltLen = 32;
     var domainLen = 17;
@@ -92,6 +96,9 @@ template JwtClaimPrivate() {
     signal input emailLength;
     signal input emailVerifiedKeyStartIndex;
     signal input nonceKeyStartIndex;
+    signal input hdPresent;
+    signal input hdKeyStartIndex;
+    signal input hdLength;
     signal input salt[saltLen];
 
     signal input commitmentHi;
@@ -226,6 +233,72 @@ template JwtClaimPrivate() {
     for (var i = 0; i < 4; i++) {
         verifiedValue[i] === trueBytes[i];
     }
+
+    // Google is authoritative only for @gmail.com, or when hd is present.
+    // The suffix is checked on the lowercased email. A lookalike ending fails.
+    hdPresent * (hdPresent - 1) === 0;
+    var gmailSuffix[10] = [64, 103, 109, 97, 105, 108, 46, 99, 111, 109];
+    component emailLongEnough = GreaterEqThan(8);
+    emailLongEnough.in[0] <== emailLength;
+    emailLongEnough.in[1] <== 10;
+    signal suffixIndex[10];
+    component suffixByte[10];
+    component suffixEq[10];
+    signal suffixAcc[11];
+    suffixAcc[0] <== 1;
+    for (var i = 0; i < 10; i++) {
+        suffixIndex[i] <== emailLongEnough.out * (emailLength - 10 + i);
+        suffixByte[i] = SelectByte(maxEmailLength);
+        suffixByte[i].in <== lower;
+        suffixByte[i].index <== suffixIndex[i];
+        suffixEq[i] = IsEqual();
+        suffixEq[i].in[0] <== suffixByte[i].out;
+        suffixEq[i].in[1] <== gmailSuffix[i];
+        suffixAcc[i + 1] <== suffixAcc[i] * suffixEq[i].out;
+    }
+    signal isGmail <== suffixAcc[10] * emailLongEnough.out;
+
+    // A real hd key is preceded by "{" or ",". Text inside another claim is not.
+    component hdIndexPositive = GreaterThan(12);
+    hdIndexPositive.in[0] <== hdKeyStartIndex;
+    hdIndexPositive.in[1] <== 0;
+    hdPresent * (1 - hdIndexPositive.out) === 0;
+    signal hdSepIndex <== hdPresent * (hdKeyStartIndex - 1);
+    component hdSep = SelectByte(maxPayloadLength);
+    hdSep.in <== payload;
+    hdSep.index <== hdSepIndex;
+    component hdSepComma = IsEqual();
+    hdSepComma.in[0] <== hdSep.out;
+    hdSepComma.in[1] <== 44;
+    component hdSepBrace = IsEqual();
+    hdSepBrace.in[0] <== hdSep.out;
+    hdSepBrace.in[1] <== 123;
+    hdPresent * (1 - hdSepComma.out - hdSepBrace.out) === 0;
+
+    var hdKey[5] = [34, 104, 100, 34, 58];
+    signal hdKeyMatch[5] <== RevealSubstring(maxPayloadLength, 5, 1)(payload, hdKeyStartIndex, 5);
+    for (var i = 0; i < 5; i++) {
+        hdPresent * (hdKeyMatch[i] - hdKey[i]) === 0;
+    }
+    component hdOpen = SelectByte(maxPayloadLength);
+    hdOpen.in <== payload;
+    hdOpen.index <== hdKeyStartIndex + 5;
+    hdPresent * (hdOpen.out - 34) === 0;
+    signal hdValue[maxHdLength] <== RevealSubstring(maxPayloadLength, maxHdLength, 0)(payload, hdKeyStartIndex + 6, hdLength);
+    component hdClose = SelectByte(maxPayloadLength);
+    hdClose.in <== payload;
+    hdClose.index <== hdKeyStartIndex + 6 + hdLength;
+    hdPresent * (hdClose.out - 34) === 0;
+    component hdLenPositive = GreaterThan(8);
+    hdLenPositive.in[0] <== hdLength;
+    hdLenPositive.in[1] <== 0;
+    component hdLenFits = LessEqThan(8);
+    hdLenFits.in[0] <== hdLength;
+    hdLenFits.in[1] <== maxHdLength;
+    signal hdLenOk <== hdLenPositive.out * hdLenFits.out;
+    signal hdOk <== hdPresent * hdLenOk;
+    (1 - hdPresent) * hdLength === 0;
+    isGmail + hdOk - isGmail * hdOk === 1;
 
     component extractNonce = ExtractCommand(maxPayloadLength, nonceLength);
     extractNonce.payload <== payload;

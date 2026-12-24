@@ -22,6 +22,8 @@ Google is the only sign-in method in scope. The verifier boundary is `ClaimProof
 | Browser proving of the synthetic claim proof | Done in headless Chromium on a cloud VM. Not a real phone test. The browser target was missed. |
 | Phone proving | Not yet |
 | Escrow `claim` paying from the JWT proof | Done on NEAR testnet with a synthetic token and a synthetic test registry |
+| Server prover for the claim proof | Done locally with a synthetic token. The token is encrypted to a key bound in a dstack quote. |
+| Intel TDX attestation | Not done. This run used the dstack simulator, and the simulator quote failed real quote verification. |
 | Simulated shield payout and refund | Simulated on the local sandbox and on testnet |
 | Live Confidential Intents payout | Not done. `intents.near` is mainnet only. |
 
@@ -90,4 +92,4 @@ PROOF_LABEL='SYNTHETIC Groth16 claim proof. Not produced from a Google token.' \
 
 The local setup above is a feasibility setup, not a production ceremony. The committed fixtures are labelled synthetic proofs and verification keys. They are not proving keys.
 
-Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
+Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md). The server prover, token size, simulator run, and testnet links are in [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md).

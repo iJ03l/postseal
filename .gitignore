@@ -18,6 +18,8 @@ web/vendor/
 web/artifacts/
 .env
 .env.*
+prover.env
+server/node_modules
 measurements/*.tmp
 .near-sandbox
 .near-credentials

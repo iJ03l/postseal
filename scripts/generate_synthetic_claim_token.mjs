@@ -13,9 +13,14 @@ const claimId = process.argv[3] || "1";
 const payout = process.argv[4] || "recipient-implicit.near";
 const audience = process.argv[5] || "synthetic-client.apps.googleusercontent.com";
 
-const ISS = "https://accounts.google.com";
-const EMAIL = "recipient@example.com";
-const SALT = Buffer.alloc(32, 9);
+const ISS = process.env.TOKEN_ISS || "https://accounts.google.com";
+const EMAIL = process.env.TOKEN_EMAIL || "recipient@gmail.com";
+const SALT = process.env.SALT_HEX ? Buffer.from(process.env.SALT_HEX, "hex") : Buffer.alloc(32, 9);
+if (SALT.length !== 32) throw new Error("salt must be 32 bytes");
+const EMAIL_VERIFIED = process.env.TOKEN_EMAIL_VERIFIED === "false" ? false : true;
+const EXP = Number(process.env.TOKEN_EXP || 4000000000);
+const NONCE = process.env.TOKEN_NONCE || null;
+const OUT_NAME = process.env.TOKEN_OUT_NAME || `synthetic-token-claim-${claimId}.json`;
 
 mkdirSync(outDir, { recursive: true });
 
@@ -67,13 +72,15 @@ const header = { alg: "RS256", typ: "JWT", kid: "synthetic-kid", synthetic: true
 const payload = {
   iss: ISS,
   aud: audience,
-  exp: 4000000000,
+  exp: EXP,
   iat: 1700000000,
   email: EMAIL,
-  email_verified: true,
-  nonce: bindingNonce(claimId, payout),
+  email_verified: EMAIL_VERIFIED,
+  nonce: NONCE || bindingNonce(claimId, payout),
   sub: "synthetic-subject",
 };
+if (process.env.TOKEN_HD) payload.hd = process.env.TOKEN_HD;
+if (process.env.TOKEN_NAME) payload.name = process.env.TOKEN_NAME;
 const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;
 const signer = createSign("RSA-SHA256");
 signer.update(signingInput);
@@ -81,7 +88,7 @@ const signature = signer.sign(privateKey);
 const jwt = `${signingInput}.${b64url(signature)}`;
 const commitment = claimCommitment(SALT, EMAIL);
 
-const tokenPath = join(outDir, `synthetic-token-claim-${claimId}.json`);
+const tokenPath = join(outDir, OUT_NAME);
 writeFileSync(
   tokenPath,
   JSON.stringify(
@@ -103,7 +110,7 @@ writeFileSync(
   ),
 );
 
-console.log(`wrote ${tokenPath}`);
-console.log(`signed_data_length=${signingInput.length}`);
-console.log(`commitment=${commitment.toString("hex")}`);
-console.log(`nonce=${payload.nonce}`);
+if (process.env.QUIET !== "1") {
+  console.log(`wrote ${tokenPath}`);
+  console.log(`signed_data_length=${signingInput.length}`);
+}

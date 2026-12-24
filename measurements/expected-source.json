@@ -1,0 +1,69 @@
+{
+  "label": "Source hashes for the server prover. This record is for the simulator run. It is not a real TDX measurement.",
+  "hardware": "simulated",
+  "files": [
+    {
+      "path": "Dockerfile",
+      "sha256": "199b1a72a037e210e20022a85899512f07368d98486aa3594c995264ae5a3938"
+    },
+    {
+      "path": "docker/entrypoint.sh",
+      "sha256": "97556e66b664244381074a0c59814d0cf7e97029530ef5ceabd2a2697c045c1c"
+    },
+    {
+      "path": "deploy/dstack-compose.yaml",
+      "sha256": "2fe4e2a9c9b464b396dc0f594a36141f439ec70834cbba3b6a983bf2a53741eb"
+    },
+    {
+      "path": "server/prover.mjs",
+      "sha256": "c724df8db2e9a40b44be937f2dc82e88600f680ebd29637515dc202577cb2109"
+    },
+    {
+      "path": "server/seal.mjs",
+      "sha256": "347801be82930e565efd7ccfe524f6ef47844d976e0bb134748265f556126cc1"
+    },
+    {
+      "path": "server/package.json",
+      "sha256": "2e5ea60336351b8db127cc95d105744a420cda88faf3255c30e87474f60f1e69"
+    },
+    {
+      "path": "server/package-lock.json",
+      "sha256": "302427130a71f36a64a46216e1aa4b4386fd42a9b95aa21439ffa84bbc0929c6"
+    },
+    {
+      "path": "web/claim.html",
+      "sha256": "b4aee377f0abbf65a772b0973b3a1e5967fe52e94089ed9ae9128b7290cf1226"
+    },
+    {
+      "path": "web/claim.js",
+      "sha256": "81b1a6c1d9de4f59b8304217df62baece81690d17e37dcd73cfd5d4eba9bbb7d"
+    },
+    {
+      "path": "web/allowed-measurements.json",
+      "sha256": "7a882d01bb6af2097cb04080cbc1e51a652d2632d6201cbb300474b2124a5828"
+    },
+    {
+      "path": "circuits/groth16-jwt/jwt_claim_private.circom",
+      "sha256": "bdf9b5b49bef46f91e93147e8be33343932783b4784b6a8825e95a595d12fc12"
+    },
+    {
+      "path": "scripts/generate_circom_claim_input.mjs",
+      "sha256": "d7d42b043c2d56cbe2d04a16305812370abb5f5c98f89e6e574eba2784717d1e"
+    },
+    {
+      "path": "scripts/fetch_dcap_qvl.mjs",
+      "sha256": "6ffd3497309eeb09f25cff42930acb516bbafe120efb018dc41c6dcd0545d6e2"
+    }
+  ],
+  "vendor_files": [
+    {
+      "name": "dcap-qvl-web.js",
+      "sha256": "3a61f9a0a8af2d07f1b69f884d747f14942dbf27670801e4f57ac272ee8aed63"
+    },
+    {
+      "name": "dcap-qvl-web_bg.wasm",
+      "sha256": "0583364c30741259992dd12055e2439e006ca234f7d13be4c77b436f242a9dc1"
+    }
+  ],
+  "tdx_measurements": []
+}

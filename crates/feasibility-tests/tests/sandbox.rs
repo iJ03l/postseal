@@ -124,7 +124,7 @@ async fn sandbox_google_claim_refund_and_negative_paths() -> anyhow::Result<()> 
         .into_result()?;
 
     let salt = [9u8; 32];
-    let email = "recipient@example.com";
+    let email = "recipient@gmail.com";
     let commitment_hex = hex::encode(claim_commitment(&salt, email));
 
     let expiry_ns = worker.view_block().await?.timestamp() + 60_000_000_000;
@@ -280,7 +280,7 @@ async fn sandbox_google_registry_rejects_synthetic_modulus() -> anyhow::Result<(
         .transact()
         .await?
         .into_result()?;
-    let commitment_hex = hex::encode(claim_commitment(&[9u8; 32], "recipient@example.com"));
+    let commitment_hex = hex::encode(claim_commitment(&[9u8; 32], "recipient@gmail.com"));
     let expiry_ns = worker.view_block().await?.timestamp() + 60_000_000_000;
     let created = sender
         .call(escrow.id(), "create_claim")

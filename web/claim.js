@@ -1,0 +1,325 @@
+const statusEl = document.getElementById("status");
+const metaEl = document.getElementById("claim-meta");
+const payoutEl = document.getElementById("payout");
+const testLabel = document.getElementById("test-label");
+const privacyNote = document.getElementById("privacy-note");
+
+function setStatus(text) {
+  statusEl.textContent = text;
+}
+
+function query() {
+  return new URLSearchParams(window.location.search);
+}
+
+function hex(bytes) {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function fromHex(value) {
+  const out = new Uint8Array(value.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+async function sha256(bytes) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+
+async function payoutNonce(claimId, payout) {
+  const prefix = new TextEncoder().encode("postseal-payout-v1");
+  const rest = new TextEncoder().encode(`${claimId}:${payout}`);
+  const joined = new Uint8Array(prefix.length + rest.length);
+  joined.set(prefix, 0);
+  joined.set(rest, prefix.length);
+  return hex(await sha256(joined));
+}
+
+function quoteReportData(quoteHex) {
+  const quote = fromHex(quoteHex);
+  const start = 48 + 520;
+  if (quote.length < start + 64) throw new Error("quote too short");
+  return quote.slice(start, start + 64);
+}
+
+function asBytes(value) {
+  if (!value) return new Uint8Array();
+  if (value instanceof Uint8Array) return value;
+  if (Array.isArray(value)) return Uint8Array.from(value);
+  if (value.type === "Buffer" && Array.isArray(value.data)) return Uint8Array.from(value.data);
+  if (typeof value === "string" && /^[0-9a-f]+$/i.test(value) && value.length % 2 === 0) {
+    return fromHex(value);
+  }
+  return new Uint8Array();
+}
+
+async function replayRtmr3(eventLog) {
+  let rtmr = new Uint8Array(48);
+  for (const event of eventLog || []) {
+    if (event.imr !== 3) continue;
+    const digest = asBytes(event.digest);
+    if (digest.length !== 48) throw new Error("bad event digest");
+    const joined = new Uint8Array(96);
+    joined.set(rtmr, 0);
+    joined.set(digest, 48);
+    rtmr = new Uint8Array(await crypto.subtle.digest("SHA-384", joined));
+  }
+  return hex(rtmr);
+}
+
+function quoteMeasurements(quoteHex) {
+  const quote = fromHex(quoteHex);
+  if (quote.length < 568) throw new Error("quote too short");
+  return {
+    mr_td: hex(quote.slice(184, 232)),
+    rtmr0: hex(quote.slice(376, 424)),
+    rtmr1: hex(quote.slice(424, 472)),
+    rtmr2: hex(quote.slice(472, 520)),
+    rtmr3: hex(quote.slice(520, 568)),
+  };
+}
+
+async function viewClaim(config, claimId) {
+  const response = await fetch(config.rpcUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: "claim",
+      method: "query",
+      params: {
+        request_type: "call_function",
+        finality: "final",
+        account_id: config.contractId,
+        method_name: "get_claim",
+        args_base64: btoa(JSON.stringify({ claim_id: String(claimId) })),
+      },
+    }),
+  });
+  const body = await response.json();
+  if (!body.result || !body.result.result) return null;
+  const decoded = new TextDecoder().decode(Uint8Array.from(body.result.result));
+  return JSON.parse(decoded);
+}
+
+function claimState(record) {
+  if (!record) return "missing";
+  if (record.refunded) return "refunded";
+  if (record.claimed) return "already claimed";
+  const expiryNs = BigInt(record.expiry_ns);
+  const nowNs = BigInt(Date.now()) * 1000000n;
+  if (nowNs >= expiryNs) return "expired";
+  return "open";
+}
+
+async function encryptForEnclave(publicKeyHex, payload) {
+  const serverKey = await crypto.subtle.importKey("raw", fromHex(publicKeyHex), { name: "X25519" }, false, []);
+  const ephemeral = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
+  const shared = await crypto.subtle.deriveBits({ name: "X25519", public: serverKey }, ephemeral.privateKey, 256);
+  const base = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: new TextEncoder().encode("postseal-token-v1") },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"],
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(payload)));
+  return {
+    ephemeral_public_key: hex(new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey))),
+    iv: hex(iv),
+    ciphertext: hex(new Uint8Array(ciphertext)),
+  };
+}
+
+async function verifyAttestation(config) {
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const response = await fetch(`${config.apiOrigin}/attestation?nonce=${nonce}`);
+  if (!response.ok) throw new Error("attestation failed");
+  const att = await response.json();
+  if (att.nonce !== nonce) throw new Error("nonce mismatch");
+  const allowed = await fetch("./allowed-measurements.json").then((item) => item.json());
+
+  const expected = new Uint8Array(64);
+  expected.set(await sha256(fromHex(att.public_key)), 0);
+  expected.set(fromHex(nonce), 32);
+  const actual = quoteReportData(att.quote);
+  if (hex(actual) !== hex(expected)) throw new Error("quote does not bind the key and nonce");
+
+  if (config.attestationMode === "simulator") {
+    if (!att.simulated) throw new Error("simulator page refused a non-simulator response");
+    if (!allowed.measurements.includes(att.measurement)) throw new Error("measurement rejected");
+    testLabel.style.display = "block";
+    privacyNote.textContent = "TEST MODE. The dstack simulator is not real sealed hardware. This test process can see the email while it makes the proof. It does not store the email or the ID token. The payment is not fully invisible.";
+    return att;
+  }
+  if (att.simulated) throw new Error("simulated quote refused");
+
+  const measured = quoteMeasurements(att.quote);
+  const match = (allowed.tdx_measurements || []).some((item) =>
+    item.mr_td === measured.mr_td &&
+    item.rtmr0 === measured.rtmr0 &&
+    item.rtmr1 === measured.rtmr1 &&
+    item.rtmr2 === measured.rtmr2 &&
+    item.rtmr3 === measured.rtmr3
+  );
+  if (!match) throw new Error("measurement rejected");
+  if (hex(await replayRtmr3(att.event_log)) !== measured.rtmr3) {
+    throw new Error("event log does not match the quote");
+  }
+  const compose = (att.event_log || []).find((event) => event.event === "compose-hash" && event.imr === 3);
+  const allowedCompose = (allowed.tdx_measurements || []).map((item) => item.compose_hash).filter(Boolean);
+  if (allowedCompose.length > 0) {
+    const payload = hex(asBytes(compose && compose.event_payload));
+    if (!allowedCompose.includes(payload)) throw new Error("compose hash rejected");
+  }
+
+  const qvl = await import("./vendor/dcap-qvl-web.js");
+  await qvl.default();
+  const collateral = await qvl.js_get_collateral(config.pccsUrl, fromHex(att.quote));
+  const verdict = qvl.js_verify(fromHex(att.quote), collateral, BigInt(Math.floor(Date.now() / 1000)));
+  if (!verdict || verdict.status !== "UpToDate") throw new Error("quote verification failed");
+  privacyNote.textContent = "The email is processed in sealed hardware. This page checked the attestation before sending the token. The enclave does not store the email or the ID token. The payment is not fully invisible. The claim id, payout account, amount, and time are public on NEAR.";
+  return att;
+}
+
+async function main() {
+  const config = await fetch("./claim-config.json").then((response) => response.json());
+  if (config.attestationMode === "simulator") {
+    testLabel.style.display = "block";
+  }
+  const params = query();
+  const claimId = params.get("claim_id");
+  const salt = params.get("salt");
+  const commitment = params.get("commitment");
+  if (!claimId || !salt || !commitment) {
+    setStatus("This claim link is missing the claim id, salt, or commitment.");
+    return;
+  }
+
+  let attested;
+  try {
+    attested = await verifyAttestation(config);
+  } catch {
+    setStatus("Attestation failed. The Google token will not be sent.");
+    return;
+  }
+  if (!config.contractId) {
+    setStatus("The claim page has no contract configured yet.");
+    return;
+  }
+
+  const record = await viewClaim(config, claimId);
+  const state = claimState(record);
+  metaEl.textContent = `Claim ${claimId} on ${config.nearNetwork}.`;
+  if (state === "refunded") {
+    setStatus("Refunded. This claim was returned to the sender.");
+    return;
+  }
+  if (state === "already claimed") {
+    setStatus("Already claimed.");
+    return;
+  }
+  if (state === "expired") {
+    setStatus("Expired. This claim can no longer be paid.");
+    return;
+  }
+  if (state === "missing") {
+    setStatus("This claim was not found.");
+    return;
+  }
+
+  setStatus("Enter the payout account, then sign in with Google.");
+  const startButton = document.createElement("button");
+  startButton.type = "button";
+  startButton.textContent = "Continue to Google sign-in";
+  document.getElementById("google-button").appendChild(startButton);
+
+  startButton.addEventListener("click", async () => {
+    const payout = payoutEl.value.trim();
+    if (!/^[a-z0-9._-]{2,64}$/.test(payout)) {
+      setStatus("Enter a valid payout account before signing in.");
+      return;
+    }
+    const nonce = await payoutNonce(claimId, payout);
+    setStatus("Signing in.");
+    if (!window.google || !google.accounts || !google.accounts.id) {
+      setStatus("Google sign-in did not load.");
+      return;
+    }
+    google.accounts.id.initialize({
+      client_id: config.googleClientId,
+      nonce,
+      ux_mode: "popup",
+      callback: async (response) => {
+        setStatus("Making the proof.");
+        try {
+          const envelope = await encryptForEnclave(attested.public_key, {
+            id_token: response.credential,
+            claim_id: claimId,
+            payout_account: payout,
+            salt_hex: salt,
+            commitment_hex: commitment,
+          });
+          const proved = await fetch(`${config.apiOrigin}/prove`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ envelope }),
+          });
+          const provedBody = await proved.json();
+          if (!proved.ok) {
+            if (provedBody.error === "wrong_account") {
+              setStatus("Wrong Google account. This sign-in does not match the claim.");
+              return;
+            }
+            if (provedBody.error === "expired") {
+              setStatus("Expired. The Google token or the claim is no longer valid.");
+              return;
+            }
+            setStatus("The proof could not be made.");
+            return;
+          }
+          const relayed = await fetch(`${config.apiOrigin}/relay`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              claim_id: claimId,
+              payout_account: payout,
+              proof: provedBody.proof,
+              public_signals: provedBody.public_signals,
+            }),
+          });
+          const relayBody = await relayed.json();
+          if (!relayed.ok) {
+            const again = claimState(await viewClaim(config, claimId));
+            if (again === "already claimed") {
+              setStatus("Already claimed.");
+              return;
+            }
+            if (again === "refunded") {
+              setStatus("Refunded. This claim was returned to the sender.");
+              return;
+            }
+            if (again === "expired") {
+              setStatus("Expired. This claim can no longer be paid.");
+              return;
+            }
+            setStatus("The claim was not paid.");
+            return;
+          }
+          setStatus(`Paid. Transaction ${relayBody.transaction_hash}.`);
+        } catch {
+          setStatus("The claim request failed.");
+        }
+      },
+    });
+    google.accounts.id.renderButton(document.getElementById("google-button"), {
+      theme: "outline",
+      size: "large",
+    });
+    startButton.remove();
+  });
+}
+
+main().catch(() => setStatus("The claim page could not load."));

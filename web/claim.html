@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>postseal claim</title>
+  <style>
+    body { font-family: sans-serif; margin: 1.5rem; max-width: 40rem; line-height: 1.45; }
+    label { display: block; margin-top: 1rem; }
+    input { width: 100%; font-size: 1rem; padding: 0.4rem; }
+    button { font-size: 1rem; padding: 0.6rem 1rem; margin-top: 1rem; }
+    #status { margin-top: 1rem; white-space: pre-wrap; }
+    .note { background: #f4f4f4; padding: 0.8rem; }
+    #test-label { display: none; background: #fff3bf; padding: 0.8rem; font-weight: 700; }
+  </style>
+  <script src="https://accounts.google.com/gsi/client" async></script>
+</head>
+<body>
+  <h1>Claim a postseal payment</h1>
+  <p id="test-label">TEST MODE. This page is using the dstack simulator. This is not a real sealed hardware run.</p>
+  <p class="note" id="privacy-note">Before you sign in: the claim service briefly sees your Google email to make the proof. It does not store the email or the ID token. The payment is not fully invisible. The claim id, payout account, amount, and time are public on NEAR.</p>
+  <p id="claim-meta">Loading claim.</p>
+  <label for="payout">Payout account</label>
+  <input id="payout" name="payout" autocomplete="off" spellcheck="false">
+  <p>The Google sign-in nonce is bound to this payout account. Choose it before you sign in.</p>
+  <div id="google-button"></div>
+  <p id="status">Waiting.</p>
+  <script type="module" src="./claim.js"></script>
+</body>
+</html>

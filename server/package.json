@@ -1,0 +1,9 @@
+{
+  "name": "postseal-prover",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "near-api-js": "7.5.3",
+    "@msgpack/msgpack": "3.1.2"
+  }
+}

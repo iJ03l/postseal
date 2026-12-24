@@ -1,0 +1,8 @@
+{
+  "label": "Testnet deployment settings for a Google registry. Public values only.",
+  "network": "testnet",
+  "registry_kind": "google",
+  "audience": "505758361748-2j8jivi15qv24miqkq59c1gb27mujldc.apps.googleusercontent.com",
+  "jwks": "registry/google-jwks.json",
+  "note": "A synthetic RSA key must be rejected by this registry."
+}

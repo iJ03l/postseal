@@ -1,0 +1,20 @@
+# Production dstack compose for the prover.
+# No SSH, no debug mode, no public logs, and no gateway that terminates TLS.
+# Pin every image by digest before a real run. The proving key is fetched
+# inside the VM and checked by SHA-256.
+# gateway_enabled must stay false so TLS ends in this VM, not on a host proxy.
+services:
+  prover:
+    image: postseal-prover@sha256:replace-after-reproducible-build
+    restart: "no"
+    read_only: true
+    environment:
+      ATTESTATION_MODE: tdx
+      DSTACK_ENDPOINT: /var/run/dstack.sock
+      TEMP_ROOT: /dev/shm/postseal-prover
+      NEAR_NETWORK: testnet
+    volumes:
+      - /var/run/dstack.sock:/var/run/dstack.sock
+    tmpfs:
+      - /dev/shm
+      - /tmp

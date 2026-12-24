@@ -1,0 +1,25 @@
+{
+  "label": "Fill urls and sha256 values after the local setup. Do not commit the proving key.",
+  "files": [
+    {
+      "name": "circuit_final.zkey",
+      "url": "https://example.invalid/circuit_final.zkey",
+      "sha256": "replace-with-sha256"
+    },
+    {
+      "name": "jwt_claim_private.wasm",
+      "url": "https://example.invalid/jwt_claim_private.wasm",
+      "sha256": "replace-with-sha256"
+    },
+    {
+      "name": "generate_witness.js",
+      "url": "https://example.invalid/generate_witness.js",
+      "sha256": "replace-with-sha256"
+    },
+    {
+      "name": "witness_calculator.js",
+      "url": "https://example.invalid/witness_calculator.js",
+      "sha256": "replace-with-sha256"
+    }
+  ]
+}
