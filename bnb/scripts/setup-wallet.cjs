@@ -4,7 +4,11 @@ const https = require("https");
 const { ethers } = require("ethers");
 
 const envPath = path.join(__dirname, "..", ".env");
-const rpcUrl = process.env.BSC_TESTNET_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
+const rpcCandidates = [
+  process.env.BSC_TESTNET_RPC_URL,
+  "https://bsc-testnet.bnbchain.org",
+  "https://bsc-testnet-rpc.publicnode.com",
+].filter(Boolean);
 
 function rpcGetBalance(urlStr, address) {
   return new Promise((resolve, reject) => {
@@ -22,7 +26,7 @@ function rpcGetBalance(urlStr, address) {
         path: u.pathname + u.search,
         method: "POST",
         family: 4,
-        timeout: 10000,
+        timeout: 8000,
         headers: {
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(body),
@@ -49,6 +53,19 @@ function rpcGetBalance(urlStr, address) {
   });
 }
 
+async function getBalanceWithFallback(address) {
+  let lastErr;
+  for (const url of rpcCandidates) {
+    try {
+      const bal = await rpcGetBalance(url, address);
+      return { url, bal };
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error("All BSC Testnet RPCs failed");
+}
+
 async function main() {
   let key = process.env.BSC_TESTNET_PRIVATE_KEY || "";
   if (!key && fs.existsSync(envPath)) {
@@ -65,7 +82,7 @@ async function main() {
     key = wallet.privateKey;
     address = wallet.address;
     const content = [
-      `BSC_TESTNET_RPC_URL=${rpcUrl}`,
+      `BSC_TESTNET_RPC_URL=https://bsc-testnet.bnbchain.org`,
       `BSC_TESTNET_PRIVATE_KEY=${key}`,
       `ONE_CLICK_BASE_URL=https://1click.chaindefuser.com`,
       `ONE_CLICK_API_KEY=`,
@@ -76,8 +93,9 @@ async function main() {
     address = new ethers.Wallet(key.startsWith("0x") ? key : `0x${key}`).address;
   }
 
-  const bal = await rpcGetBalance(rpcUrl, address);
+  const { url, bal } = await getBalanceWithFallback(address);
   console.log(`Deployer Address: ${address}`);
+  console.log(`BSC Testnet RPC:  ${url}`);
   console.log(`BSC Testnet tBNB: ${ethers.formatEther(bal)} tBNB`);
   if (bal === 0n) {
     console.log(`Fund >= 0.05 tBNB at https://www.bnbchain.org/en/testnet-faucet`);
