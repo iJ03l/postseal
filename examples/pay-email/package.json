@@ -1,0 +1,12 @@
+{
+  "name": "postseal-example-pay-email",
+  "private": true,
+  "type": "module",
+  "description": "Example app that uses only the public postseal SDK. Unaudited.",
+  "scripts": {
+    "start": "node src/app.mjs"
+  },
+  "dependencies": {
+    "@postseal/core": "file:../../packages/core"
+  }
+}

@@ -35,20 +35,21 @@ Google is the only sign-in method in scope. The verifier boundary is `ClaimProof
 
 ## Status
 
-| Item | Status |
+Each row is marked real, tested with synthetic data, or not run yet.
+
+| Item | Mark |
 | --- | --- |
-| Salted email commitment and off-chain synthetic JWT checks | Proven by local tests |
-| Groth16 opening proof verified inside a local NEAR sandbox | Proven |
-| Synthetic Google-style JWT proof generated with Noir and verified off chain | Proven |
-| Synthetic JWT claim proof, covering signature, issuer, audience, expiry, email commitment, and payout nonce, verified inside a local NEAR contract | Proven for a synthetic token |
-| Real Google ID token | Not done |
-| Browser proving of the synthetic claim proof | Done in headless Chromium on a cloud VM. Not a real phone test. The browser target was missed. |
-| Phone proving | Not yet |
-| Escrow `claim` paying from the JWT proof | Done on NEAR testnet with a synthetic token and a synthetic test registry |
-| Server prover for the claim proof | Done locally with a synthetic token. The token is encrypted to a key bound in a dstack quote. |
-| Intel TDX attestation | Not done. This run used the dstack simulator, and the simulator quote failed real quote verification. |
-| Simulated shield payout and refund | Simulated on the local sandbox and on testnet |
-| Live Confidential Intents payout | Not done. `intents.near` is mainnet only. |
+| Salted email commitment and published test vectors | Real local checks against the spec vectors |
+| Audience fixed at payment creation | Tested with synthetic data in the local sandbox |
+| Production contract rejects synthetic registry, mock intents, and missing payout operator | Tested in the local sandbox with the production wasm |
+| Production prover and claim page refuse simulator, synthetic keys, and missing payout settings | Tested locally. The production services were not started on TDX. |
+| Google live JWKS fetch | Real read of `https://www.googleapis.com/oauth2/v3/certs`. No Google ID token was verified. |
+| Real Google ID token claim | Not run yet |
+| Intel TDX attestation on Phala Cloud | Not run yet |
+| Claim page served from a sealed Phala machine | Not run yet |
+| Confidential Intents payout | Not run yet. `intents.near` is mainnet only. |
+| Earlier testnet escrow claim and refund | Tested with synthetic data. See `docs/SERVER_PROVER.md`. |
+| SDK local commitment, claim link, and webhook helper | Tested locally. Packages are private and unpublished. |
 
 Simulated means a local mock contract. It is not NEAR Intents.
 
@@ -115,4 +116,4 @@ PROOF_LABEL='SYNTHETIC Groth16 claim proof. Not produced from a Google token.' \
 
 The local setup above is a feasibility setup, not a production ceremony. The committed fixtures are labelled synthetic proofs and verification keys. They are not proving keys.
 
-Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md). The server prover, token size, simulator run, and testnet links are in [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md).
+Details, measurements, and the live-test limits are in [docs/FEASIBILITY.md](docs/FEASIBILITY.md). The earlier server prover notes are in [docs/SERVER_PROVER.md](docs/SERVER_PROVER.md). The open specification is in [spec/](spec/). The Phala runbook is in [docs/PHALA_DEPLOY.md](docs/PHALA_DEPLOY.md). The mainnet payout runbook is in [docs/MAINNET_RUNBOOK.md](docs/MAINNET_RUNBOOK.md).

@@ -1,0 +1,28 @@
+# Production compose for Phala Cloud tdx.large.
+# Pin the prover image by digest after a reproducible build.
+# The 972 MiB proving key is not in this file. The VM fetches it at boot
+# and checks the SHA-256 in the proving manifest.
+# Do not deploy from this repository until the owner supplies PHALA_CLOUD_API_KEY
+# and confirms the spend.
+services:
+  prover:
+    image: postseal-prover@sha256:replace-after-reproducible-build
+    restart: "no"
+    read_only: true
+    ports:
+      - "8787:8787"
+    environment:
+      POSTSEAL_BUILD: production
+      ATTESTATION_MODE: tdx
+      REGISTRY_KIND: google
+      GOOGLE_JWKS_URL: https://www.googleapis.com/oauth2/v3/certs
+      PAYOUT_ROUTE: confidential-intents
+      DSTACK_ENDPOINT: /var/run/dstack.sock
+      TEMP_ROOT: /dev/shm/postseal-prover
+      PORT: "8787"
+      NEAR_NETWORK: testnet
+    volumes:
+      - /var/run/dstack.sock:/var/run/dstack.sock
+    tmpfs:
+      - /dev/shm
+      - /tmp
