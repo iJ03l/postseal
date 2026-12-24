@@ -1,0 +1,73 @@
+{
+  "label": "postseal 0.1 draft test vectors. Synthetic values. Not produced from a Google token.",
+  "spec_version": "0.1",
+  "email_normalization": [
+    {
+      "input": "Recipient@Gmail.com",
+      "normalized": "recipient@gmail.com"
+    },
+    {
+      "input": "  recipient@gmail.com  ",
+      "normalized": "recipient@gmail.com"
+    }
+  ],
+  "commitment": {
+    "domain": "postseal-email-v1",
+    "salt_hex": "0909090909090909090909090909090909090909090909090909090909090909",
+    "email": "Recipient@Gmail.com",
+    "normalized_email": "recipient@gmail.com",
+    "email_length": 19,
+    "commitment_hex": "86678f2145ea62b08b0a2605fbc1d133eef36d5879ee182df247c9e24a7e9221",
+    "commitment_hi": "178654261032348319742466325538542833971",
+    "commitment_lo": "317620208925894564869985161138948444705"
+  },
+  "payout_nonce": {
+    "domain": "postseal-payout-v1",
+    "claim_id": "1",
+    "payout_account": "recipient-implicit.near",
+    "preimage_utf8": "1:recipient-implicit.near",
+    "nonce_hex": "58a87305332ec22f8df2241fe955546a2a10dad9fec9eb4d48dc1abcf2e2fec2",
+    "nonce_hi": "117846702390391943475462383635306730602",
+    "nonce_lo": "55915091409361183329667119399768882882"
+  },
+  "audience_hash": {
+    "audience": "synthetic-client.apps.googleusercontent.com",
+    "pad_bytes": 80,
+    "hash_hex": "cbac7adfb016c529df08b6b247f535d4d01ad947d1e48f32d71e27d0d4153913",
+    "aud_hi": "270728850380354687911492265957196641748",
+    "aud_lo": "276618829814626616383362006743396989203"
+  },
+  "claim_link": {
+    "base": "https://claim.example/claim.html",
+    "fragment": "v=0.1&network=testnet&contract=escrow.testnet&claim_id=1&salt=0909090909090909090909090909090909090909090909090909090909090909&commitment=86678f2145ea62b08b0a2605fbc1d133eef36d5879ee182df247c9e24a7e9221&app=Example",
+    "url": "https://claim.example/claim.html#v=0.1&network=testnet&contract=escrow.testnet&claim_id=1&salt=0909090909090909090909090909090909090909090909090909090909090909&commitment=86678f2145ea62b08b0a2605fbc1d133eef36d5879ee182df247c9e24a7e9221&app=Example"
+  },
+  "public_signals_order": [
+    "publicKeyHash",
+    "pubkey[0]",
+    "pubkey[1]",
+    "pubkey[2]",
+    "pubkey[3]",
+    "pubkey[4]",
+    "pubkey[5]",
+    "pubkey[6]",
+    "pubkey[7]",
+    "pubkey[8]",
+    "pubkey[9]",
+    "pubkey[10]",
+    "pubkey[11]",
+    "pubkey[12]",
+    "pubkey[13]",
+    "pubkey[14]",
+    "pubkey[15]",
+    "pubkey[16]",
+    "commitmentHi",
+    "commitmentLo",
+    "audHashHi",
+    "audHashLo",
+    "nonceHi",
+    "nonceLo",
+    "minExp"
+  ],
+  "fixture_public_inputs_note": "fixtures/synthetic-groth16-jwt-claim/near.json uses the commitment, audience hash, and nonce limbs above. That proof is synthetic."
+}
