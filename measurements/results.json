@@ -184,6 +184,22 @@
     "recovery": "9B7xs13mMJchjZ1NWBqxnF6WBeLrpv9yh1qhdKNpW54y",
     "success_claim_gas": 84222511363911
   },
+  "testnet_e2e": {
+    "label": "SIMULATED mock wrap, mock intents, and mock 1Click shield. Not Confidential Intents.",
+    "commit": "50d9910e06641bc0f8bf81112a4d92bfcf999d95",
+    "escrow": "postseal-escrow-a9dcbac3.testnet",
+    "wrap": "postseal-wrap-d1be336c.testnet",
+    "intents": "postseal-mock-03325ccc.testnet",
+    "google_escrow": "postseal-google-133738a5.testnet",
+    "code_hash": "2a0feecd7353dea9e01b10532b520680f2dc9f794364b3fa1128db0501f8e423",
+    "google_code_hash": "2a0feecd7353dea9e01b10532b520680f2dc9f794364b3fa1128db0501f8e423",
+    "create": "UYB3Vxksob26eW7LNxFfxhhiYmAPremvVJwta4nqHxy",
+    "claim": "HTsr6on2sLvJ3U2YZMkwazk7z8As7wYBXdRZ1icHYQsc",
+    "refund": "8AgkH1jvakHzia8E9UeEovEfg6bqULNK5ww17VYgkApp",
+    "claim_gas": 84289426162082,
+    "shield": "SIMULATED",
+    "verify_overall": "INCOMPLETE"
+  },
   "live_reads": {
     "mainnet_intents_near_code_hash": "BtA1BEFNS619KkvXFsgcpQ21Tb5yMm32aaUkn7xNothk",
     "testnet_intents_near": "UNKNOWN_ACCOUNT",

@@ -32,6 +32,33 @@ RPC read-back after the run: claim 1 paid, claim 2 paid, claim 3 recovered. The 
 
 This route stops at the public credit. It does not run the claim page shield.
 
+## End-to-end claim, wrap, credit, and shield
+
+This run used `postseal e2e` on commit `50d9910e06641bc0f8bf81112a4d92bfcf999d95`. The payout used mock wrap and mock intents. The shield step used a mock 1Click route. Both are SIMULATED.
+
+- Escrow: `postseal-escrow-a9dcbac3.testnet`
+- Mock wrap: `postseal-wrap-d1be336c.testnet`
+- Mock intents: `postseal-mock-03325ccc.testnet`
+- Google registry escrow: `postseal-google-133738a5.testnet`
+- Code hash on both escrows: `2a0feecd7353dea9e01b10532b520680f2dc9f794364b3fa1128db0501f8e423`
+- Fresh payout account: `6054a8d81c8c5be5fb68ab706f7fa568b391561d962ac4a693b6dfc63b3c7a89`
+
+| Step | Result | Link |
+| --- | --- | --- |
+| Create claim | succeeded | https://explorer.testnet.near.org/transactions/UYB3Vxksob26eW7LNxFfxhhiYmAPremvVJwta4nqHxy |
+| Claim, wrap, and credit | paid | https://explorer.testnet.near.org/transactions/HTsr6on2sLvJ3U2YZMkwazk7z8As7wYBXdRZ1icHYQsc |
+| Refund after expiry | succeeded | https://explorer.testnet.near.org/transactions/8AgkH1jvakHzia8E9UeEovEfg6bqULNK5ww17VYgkApp |
+| Refund before expiry | rejected, `claim has not expired` | https://explorer.testnet.near.org/transactions/D9BxN7HjJFHtobukCFW1i7pKvrrjJqAMtKAmCrALSdEX |
+| Replayed claim | rejected, `claim is not open` | https://explorer.testnet.near.org/transactions/C86ZQ23J4emomtVas8j4k2wcG6fxcmtnc8tMDGm79hgf |
+| Changed payout | rejected, `payout destination does not match this claim` | https://explorer.testnet.near.org/transactions/HpGST77SMhAy2bqDKLBRrU3sVeLQxJYjGDbuRJWXL8j2 |
+| Wrong Google account | rejected, `email commitment does not match this claim` | https://explorer.testnet.near.org/transactions/GrbrTmtfYxx7jFCtRMXrGYio2az5o8uBdyyms9ySHTZP |
+| Wrong client ID | rejected, `client ID does not match this claim` | https://explorer.testnet.near.org/transactions/83kqbkpU7BgWgfm3ge7zf4gq5LRpyCFP5HuSbnG15CSh |
+| Expired token | rejected, `minExp is too old` | https://explorer.testnet.near.org/transactions/EUJnJq6keaU2oHdJNDRSedmDFoBiKCPjFFjoZGNkMCwZ |
+| Claim after refund | rejected, `claim is not open` | https://explorer.testnet.near.org/transactions/453yJVduYKAw4NbnAKkGDvNkSvJuEjT2cyhpnc9c4DKC |
+| Rogue Google key | rejected, same code hash as the escrow | https://explorer.testnet.near.org/transactions/531iybBdDpWF6WkRvKUt88ESMoTRYMKow9Yvyw6DLskr |
+
+The claim burnt 84.289 TGas. `postseal verify` printed `INCOMPLETE`. Shield was SIMULATED. The private leg was NOT RUN.
+
 ## Earlier mock shield run
 
 An earlier developer-kit run used a mock shield, not the wrap and credit route. That run is kept here as history.

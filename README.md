@@ -4,7 +4,7 @@
 
 postseal is an SDK plus a sealed-server image for paying a Gmail or Google Workspace address on NEAR before the recipient has a named wallet. Integrators run the server themselves. This project hosts nothing. The repository is unaudited. Do not use it with other people's money.
 
-[![NEAR Testnet](https://img.shields.io/badge/NEAR-Testnet-00C08B?style=flat-square)](https://explorer.testnet.near.org/accounts/postseal-escrow-bba37bad.testnet)
+[![NEAR Testnet](https://img.shields.io/badge/NEAR-Testnet-00C08B?style=flat-square)](https://explorer.testnet.near.org/accounts/postseal-escrow-a9dcbac3.testnet)
 [![TypeScript SDK](https://img.shields.io/badge/TypeScript-SDK-3178C6?style=flat-square)](packages/core)
 [![Intel TDX](https://img.shields.io/badge/Intel_TDX-dstack-0071C5?style=flat-square)](docs/TEE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
@@ -223,7 +223,7 @@ node packages/cli/src/postseal.mjs e2e /tmp/postseal-e2e
 node packages/cli/src/postseal.mjs verify /tmp/postseal-e2e/receipt.json --rpc https://rpc.testnet.fastnear.com --rpc2 https://rpc.testnet.near.org --html /tmp/postseal-e2e/results.html
 ```
 
-The testnet run on 2026-12-24 used a synthetic token, the dstack simulator, and a mock payout. The checker printed `INCOMPLETE` and exited 1. That is not a pass. A testnet run cannot show a full PASS, because `intents.near` is mainnet only. Real Google login, real TDX, and a mainnet payout were not run.
+The testnet run on 2026-12-24 used a synthetic token, the dstack simulator, SIMULATED wrap and intents mocks, and a SIMULATED shield. The checker printed `INCOMPLETE` and exited 1. That is not a pass. A testnet run cannot show a full PASS, because `intents.near` is mainnet only. Real Google login, real TDX, and a mainnet payout were not run.
 
 ```text
 overall INCOMPLETE
@@ -238,6 +238,7 @@ claim: REAL
 prove: REAL
 sign_in: SIMULATED
 payout: SIMULATED
+shield: SIMULATED
 private_leg: NOT RUN
 refund: REAL
 attestation: SIMULATED
@@ -245,11 +246,11 @@ operator: REAL
 negatives: REAL
 ```
 
-The eight negative transactions were rejected, and the checker matched each logged contract error. The private leg is NOT RUN. Public chain data cannot confirm a confidential balance. The recipient would have to authenticate and read that balance. This checker never reports the private leg as verified on chain.
+The eight negative transactions were rejected, and the checker matched each logged contract error. Wrong Google account logged `email commitment does not match this claim`. Wrong client ID logged `client ID does not match this claim`. Changed payout logged `payout destination does not match this claim`. The rogue Google key ran on `postseal-google-133738a5.testnet`, which has the same code hash as the escrow: `2a0feecd7353dea9e01b10532b520680f2dc9f794364b3fa1128db0501f8e423`. The shield step is SIMULATED. The private leg is NOT RUN. Public chain data cannot confirm a confidential balance. The recipient would have to authenticate and read that balance. This checker never reports the private leg as verified on chain.
 
-Contract: [`postseal-escrow-1e2d2221.testnet`](https://explorer.testnet.near.org/accounts/postseal-escrow-1e2d2221.testnet). Create: [Tx](https://explorer.testnet.near.org/transactions/87mtadsoJRV3m7k6WS6eiMA2XWLnSLFDVwkrBDZHoPVM). Claim: [Tx](https://explorer.testnet.near.org/transactions/3fPW83FfayiZxbPnsBSMcpMydZ9BpnYtz9TyhWmatkRL). Refund: [Tx](https://explorer.testnet.near.org/transactions/As1jbMAtaQtRxYuDeUT2QoJTwgRNZ5Ab24eemwfWvj3Y).
+Contract: [`postseal-escrow-a9dcbac3.testnet`](https://explorer.testnet.near.org/accounts/postseal-escrow-a9dcbac3.testnet). Mock wrap: [`postseal-wrap-d1be336c.testnet`](https://explorer.testnet.near.org/accounts/postseal-wrap-d1be336c.testnet). Mock intents: [`postseal-mock-03325ccc.testnet`](https://explorer.testnet.near.org/accounts/postseal-mock-03325ccc.testnet). Google registry escrow: [`postseal-google-133738a5.testnet`](https://explorer.testnet.near.org/accounts/postseal-google-133738a5.testnet). Create: [Tx](https://explorer.testnet.near.org/transactions/UYB3Vxksob26eW7LNxFfxhhiYmAPremvVJwta4nqHxy). Claim: [Tx](https://explorer.testnet.near.org/transactions/HTsr6on2sLvJ3U2YZMkwazk7z8As7wYBXdRZ1icHYQsc). Refund: [Tx](https://explorer.testnet.near.org/transactions/8AgkH1jvakHzia8E9UeEovEfg6bqULNK5ww17VYgkApp). The claim burnt 84.289 TGas, transaction plus receipts. The claim logs include `SIMULATED_WRAP` and `SIMULATED_INTENTS_DEPOSIT`.
 
-Negative checks: [refund before expiry](https://explorer.testnet.near.org/transactions/F1tu3zRhVWJQyCSC8iUQnmoYxLtaHtEDRmNWEr4PkwWb), [replayed claim](https://explorer.testnet.near.org/transactions/3NjXgeTL676aYrKoEhaDoTkgy5bKHErr4Dny46mUt39q), [changed payout](https://explorer.testnet.near.org/transactions/CPrJWEHeyzcr6VoFHoDEpmeKyRyF9QStHuUyGAyTr5Xe), [wrong Google account](https://explorer.testnet.near.org/transactions/9yQyKhFRDohnKsJdTVrVyZ4tYCiqyvSzKpTH8nM6ixU6), [wrong client ID](https://explorer.testnet.near.org/transactions/DXQ5cxu5tGWahepPwHnEJNp5JWJxs2PxoBfjQ6vZvWMY), [expired token](https://explorer.testnet.near.org/transactions/Cs9m6BYbEPdPvJYXDpp6GRRJLrXGY8HX6dreCKqreJ6G), [claim after refund](https://explorer.testnet.near.org/transactions/6J5zNAG8axwQLL74yrJWrBTtkg6EnGDepQTi9rf2DP4C), [rogue Google key](https://explorer.testnet.near.org/transactions/9Vf4rFbHiYxi8Y37vVHz9Zm75NwNYENWswDYR79yaDzm).
+Negative checks: [refund before expiry](https://explorer.testnet.near.org/transactions/D9BxN7HjJFHtobukCFW1i7pKvrrjJqAMtKAmCrALSdEX), [replayed claim](https://explorer.testnet.near.org/transactions/C86ZQ23J4emomtVas8j4k2wcG6fxcmtnc8tMDGm79hgf), [changed payout](https://explorer.testnet.near.org/transactions/HpGST77SMhAy2bqDKLBRrU3sVeLQxJYjGDbuRJWXL8j2), [wrong Google account](https://explorer.testnet.near.org/transactions/GrbrTmtfYxx7jFCtRMXrGYio2az5o8uBdyyms9ySHTZP), [wrong client ID](https://explorer.testnet.near.org/transactions/83kqbkpU7BgWgfm3ge7zf4gq5LRpyCFP5HuSbnG15CSh), [expired token](https://explorer.testnet.near.org/transactions/EUJnJq6keaU2oHdJNDRSedmDFoBiKCPjFFjoZGNkMCwZ), [claim after refund](https://explorer.testnet.near.org/transactions/453yJVduYKAw4NbnAKkGDvNkSvJuEjT2cyhpnc9c4DKC), [rogue Google key](https://explorer.testnet.near.org/transactions/531iybBdDpWF6WkRvKUt88ESMoTRYMKow9Yvyw6DLskr).
 
 ---
 
