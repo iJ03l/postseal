@@ -1,0 +1,41 @@
+{
+  "workerUrl": "https://postseal-sealed-intents.idahorjoel.workers.dev",
+  "intentId": 3,
+  "tempSender": "0x35CB2325a90e17ce5C39Ea5E51921df608A38Bd9",
+  "tempAlice": "0x60B7bfA8A18bf67888402B7e05F2e6F97B851026",
+  "txs": {
+    "sponsorSenderGas": "0x1ecb82e856010e3b72b6a24a23dbec73b740e654e5146b60b8d9b665445f4d55",
+    "sponsorSenderMint": "0x2113cc97cfc77226b42842b9014f381c9a491f406cab7b375bd026ad75379780",
+    "createSealedIntent": "0x625b6584e181862573bc45cad4bfcc475c1a57de5cb5811a911a85364a55a0d3",
+    "solverABid": "0x1bc67b52af3529d4cbf2e29e848f58aa342e4506dc8ca53df08d5b68ccf35835",
+    "solverBBid": "0xfda07dc321583c19157f2082c5922062a3b24a959dbd40f9aff2e74864c4f02b",
+    "settleIntent": "0x1b65c4251be29af1e48c6306a1142a4ae2057b00c0ed2090ee93d1467cca1cfa",
+    "sponsorAliceGas": "0xe4404001f2ad18c0106cde57b601c73586726e451152a5be3578eacebc660dd3",
+    "claimWithCommitment": "0xc95a6fef9a0df698ecf7bb2d920ffddd6302cd099db8f264b758d3ff4a4e1975"
+  },
+  "spy": {
+    "bytecodeBytes": 9381,
+    "chainId": 97,
+    "contractAddress": "0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145",
+    "contractDeployed": true,
+    "intentId": 3,
+    "latestBlockHex": "0x8fc41cb",
+    "ok": true,
+    "onChainHandles": {
+      "amountInHandle": "0x02c27e491ae148846550a10590f13d8871e9f7ce0cff00000000000000610500",
+      "minAmountOutHandle": "0x5bc4e1521a8c898be5d8ef870e12bf6b619d35e6a80100000000000000610500",
+      "settledAmountOutHandle": "0x742e61ad71d74a6c62fa4d383340505259270c3b6eff00000000000000610500"
+    },
+    "onChainMeta": {
+      "bidDeadline": 1798298389,
+      "claimExpiry": 1798301959,
+      "quoteCount": 2,
+      "recipientCommitment": "0x304f115f113842f8899735b75698c97bb906b9a3e8370649d32cee607b7aba4a",
+      "sender": "0x35cb2325a90e17ce5c39ea5e51921df608a38bd9",
+      "status": "Claimed",
+      "tokenIn": "0x264503a4d0e8547ff81504a6588d48d63c7dca97",
+      "tokenOut": "0x296445c86f35bf6274cd19f4e260b859aad6cfd3"
+    },
+    "rpcUrl": "https://bsc-testnet.bnbchain.org"
+  }
+}

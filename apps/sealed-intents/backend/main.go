@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,12 +21,14 @@ import (
 )
 
 const (
-	defaultBscRPC       = "https://bsc-testnet.bnbchain.org"
-	zamaBscACL          = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36"
-	zamaBscCoprocessor  = "0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08"
-	zamaBscKMSVerifier  = "0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB"
-	zamaBscCUSDCMock    = "0xbD875FBC6048461f703691793049Da082CeF9e78"
-	defaultOneClickBase = "https://1click.chaindefuser.com"
+	defaultBscRPC     = "https://bsc-testnet.bnbchain.org"
+	bscChainID        = uint64(97)
+	zamaBscACL        = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36"
+	zamaBscCoproc     = "0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08"
+	zamaBscKMS        = "0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB"
+	defaultGasPrice   = int64(100_000_000)         // 0.1 Gwei
+	tempWalletDripWei = int64(350_000_000_000_000) // 0.00035 tBNB (~2-3 full intents)
+	tempWalletMinWei  = int64(200_000_000_000_000) // 0.00020 tBNB threshold
 )
 
 func envOr(key, fallback string) string {
@@ -49,11 +52,166 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
+func rpcCall(rpcURL, method string, params any) (json.RawMessage, error) {
+	body, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  method,
+		"params":  params,
+	})
+	cli := fetch.NewClient()
+	req, err := fetch.NewRequest(context.Background(), http.MethodPost, rpcURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := cli.Do(req, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, err
+	}
+	if parsed.Error != nil {
+		return nil, fmt.Errorf("rpc error: %s", parsed.Error.Message)
+	}
+	return parsed.Result, nil
+}
+
+func rpcHexBig(rpcURL, method string, params any) (*big.Int, error) {
+	raw, err := rpcCall(rpcURL, method, params)
+	if err != nil {
+		return nil, err
+	}
+	s := strings.TrimPrefix(strings.Trim(string(raw), "\""), "0x")
+	if s == "" {
+		return big.NewInt(0), nil
+	}
+	n, ok := new(big.Int).SetString(s, 16)
+	if !ok {
+		return nil, fmt.Errorf("invalid hex integer: %s", string(raw))
+	}
+	return n, nil
+}
+
+func rpcGasPrice(rpcURL string) *big.Int {
+	gp, err := rpcHexBig(rpcURL, "eth_gasPrice", []any{})
+	if err != nil || gp.Cmp(big.NewInt(defaultGasPrice)) < 0 {
+		return big.NewInt(defaultGasPrice)
+	}
+	return gp
+}
+
+func rpcBroadcast(rpcURL, rawHex string) (string, error) {
+	res, err := rpcCall(rpcURL, "eth_sendRawTransaction", []any{rawHex})
+	if err != nil {
+		return "", err
+	}
+	return strings.Trim(string(res), "\""), nil
+}
+
+func padWord32(b []byte) []byte {
+	out := make([]byte, 32)
+	if len(b) >= 32 {
+		copy(out, b[len(b)-32:])
+	} else {
+		copy(out[32-len(b):], b)
+	}
+	return out
+}
+
+func uint64Word32(v uint64) []byte {
+	return padWord32(new(big.Int).SetUint64(v).Bytes())
+}
+
+func encodeFaucetMint(toAddr string, clearAmount uint64) ([]byte, error) {
+	addrBytes, err := parseAddress20(toAddr)
+	if err != nil {
+		return nil, err
+	}
+	sel, _ := hex.DecodeString("4973582f") // faucetMint(address,uint64)
+	var buf bytes.Buffer
+	buf.Write(sel)
+	buf.Write(padWord32(addrBytes))
+	buf.Write(uint64Word32(clearAmount))
+	return buf.Bytes(), nil
+}
+
+func encodeSubmitSealedQuote(intentID uint64, encQuoteHex, proofHex string) ([]byte, error) {
+	qBytes, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(encQuoteHex), "0x"))
+	if err != nil || len(qBytes) != 32 {
+		return nil, fmt.Errorf("encQuoteOut must be 32 bytes")
+	}
+	pBytes, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(proofHex), "0x"))
+	if err != nil || len(pBytes) == 0 {
+		return nil, fmt.Errorf("inputProof must be non-empty hex")
+	}
+	sel, _ := hex.DecodeString("3b3b4230") // submitSealedQuote(uint256,bytes32,bytes)
+	var buf bytes.Buffer
+	buf.Write(sel)
+	buf.Write(uint64Word32(intentID))
+	buf.Write(qBytes)
+	buf.Write(uint64Word32(96)) // bytes offset (3 * 32)
+	buf.Write(uint64Word32(uint64(len(pBytes))))
+	buf.Write(pBytes)
+	if rem := len(pBytes) % 32; rem != 0 {
+		buf.Write(make([]byte, 32-rem))
+	}
+	return buf.Bytes(), nil
+}
+
+func encodeSettleIntent(intentID uint64) []byte {
+	sel, _ := hex.DecodeString("e6e29781") // settleIntent(uint256)
+	var buf bytes.Buffer
+	buf.Write(sel)
+	buf.Write(uint64Word32(intentID))
+	return buf.Bytes()
+}
+
+func parseUint64Word(word string) uint64 {
+	if len(word) < 16 {
+		return 0
+	}
+	v, err := strconv.ParseUint(word[len(word)-16:], 16, 64)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+func statusLabel(code uint64) string {
+	switch code {
+	case 0:
+		return "Open"
+	case 1:
+		return "Settled"
+	case 2:
+		return "Claimed"
+	case 3:
+		return "Refunded"
+	default:
+		return "Unknown"
+	}
+}
+
 func handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodOptions {
 		writeJSON(w, http.StatusNoContent, nil)
 		return
 	}
+	sponsorReady := envOr("SPONSOR_PRIVATE_KEY", "") != ""
+	solversReady := envOr("SOLVER_A_PRIVATE_KEY", "") != "" && envOr("SOLVER_B_PRIVATE_KEY", "") != ""
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"service": "postseal-sealed-intents",
@@ -72,17 +230,14 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 		},
 		"zamaProtocol": map[string]string{
 			"ACLAddress":         zamaBscACL,
-			"CoprocessorAddress": zamaBscCoprocessor,
-			"KMSVerifierAddress": zamaBscKMSVerifier,
-			"OfficialCUSDCMock":  zamaBscCUSDCMock,
+			"CoprocessorAddress": zamaBscCoproc,
+			"KMSVerifierAddress": zamaBscKMS,
 		},
-		"nearConfidentialIntents": map[string]any{
-			"mainnetOnly":      true,
-			"testnetAvailable": false,
-			"oneClickBaseUrl":  envOr("ONE_CLICK_BASE_URL", defaultOneClickBase),
-			"apiKeyConfigured": envOr("ONE_CLICK_API_KEY", "") != "",
-			"depositType":      "CONFIDENTIAL_INTENTS",
-			"recipientType":    "CONFIDENTIAL_INTENTS",
+		"solvers": map[string]any{
+			"sponsorReady": sponsorReady,
+			"solversReady": solversReady,
+			"solverA":      envOr("SOLVER_A_ADDRESS", ""),
+			"solverB":      envOr("SOLVER_B_ADDRESS", ""),
 		},
 	})
 }
@@ -163,76 +318,333 @@ func handleCommitment(w http.ResponseWriter, r *http.Request) {
 		"normalizedEmail": normalized,
 		"saltHex":         saltHex,
 		"commitmentHex":   commitmentHex,
-		"claimFragment":   fmt.Sprintf("#v=0.1&network=bsc-testnet&salt=%s&commitment=%s", strings.TrimPrefix(saltHex, "0x"), strings.TrimPrefix(commitmentHex, "0x")),
+		"claimFragment":   fmt.Sprintf("#v=0.1&salt=%s&commitment=%s", strings.TrimPrefix(saltHex, "0x"), strings.TrimPrefix(commitmentHex, "0x")),
+	})
+}
+
+type sponsorReq struct {
+	Address   string `json:"address"`
+	MintCUSDT bool   `json:"mintCUSDT"`
+}
+
+func handleSponsor(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		writeJSON(w, http.StatusNoContent, nil)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	var req sponsorReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+		return
+	}
+	if _, err := parseAddress20(req.Address); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	sponsorKey := envOr("SPONSOR_PRIVATE_KEY", "")
+	cUSDT := envOr("CONTRACT_CUSDT", "")
+	if sponsorKey == "" || cUSDT == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "sponsor not configured"})
+		return
+	}
+	priv, sponsorAddr, err := parsePrivKey(sponsorKey)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	rpcURL := envOr("BSC_TESTNET_RPC_URL", defaultBscRPC)
+	targetBal, err := rpcHexBig(rpcURL, "eth_getBalance", []any{req.Address, "latest"})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	nonceBig, err := rpcHexBig(rpcURL, "eth_getTransactionCount", []any{sponsorAddr, "pending"})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+
+	nonce := nonceBig.Uint64()
+	gasPrice := rpcGasPrice(rpcURL)
+
+	var gasTxHash, mintTxHash string
+	if targetBal.Cmp(big.NewInt(tempWalletMinWei)) < 0 {
+		rawGas, _, err := signLegacyTxEIP155(
+			priv, bscChainID, nonce, gasPrice, 21000,
+			req.Address, big.NewInt(tempWalletDripWei), nil,
+		)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		h, err := rpcBroadcast(rpcURL, rawGas)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "gas drip failed: " + err.Error()})
+			return
+		}
+		gasTxHash = h
+		nonce++
+	}
+
+	if req.MintCUSDT {
+		data, err := encodeFaucetMint(req.Address, 1000*1_000_000)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		rawMint, _, err := signLegacyTxEIP155(
+			priv, bscChainID, nonce, gasPrice, 500_000,
+			cUSDT, big.NewInt(0), data,
+		)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		h, err := rpcBroadcast(rpcURL, rawMint)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "cUSDT mint failed: " + err.Error()})
+			return
+		}
+		mintTxHash = h
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"address":    req.Address,
+		"gasTxHash":  gasTxHash,
+		"mintTxHash": mintTxHash,
+		"balanceWei": targetBal.String(),
+	})
+}
+
+type solverBidReq struct {
+	IntentID    uint64 `json:"intentId"`
+	EncQuoteA   string `json:"encQuoteA"`
+	InputProofA string `json:"inputProofA"`
+	EncQuoteB   string `json:"encQuoteB"`
+	InputProofB string `json:"inputProofB"`
+}
+
+func handleSolversBid(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		writeJSON(w, http.StatusNoContent, nil)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	var req solverBidReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+		return
+	}
+	keyA := envOr("SOLVER_A_PRIVATE_KEY", "")
+	keyB := envOr("SOLVER_B_PRIVATE_KEY", "")
+	intentsAddr := envOr("CONTRACT_SEALED_INTENTS", "")
+	if keyA == "" || keyB == "" || intentsAddr == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "solvers not configured"})
+		return
+	}
+
+	privA, addrA, err := parsePrivKey(keyA)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	privB, addrB, err := parsePrivKey(keyB)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	dataA, err := encodeSubmitSealedQuote(req.IntentID, req.EncQuoteA, req.InputProofA)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "solverA: " + err.Error()})
+		return
+	}
+	dataB, err := encodeSubmitSealedQuote(req.IntentID, req.EncQuoteB, req.InputProofB)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "solverB: " + err.Error()})
+		return
+	}
+
+	rpcURL := envOr("BSC_TESTNET_RPC_URL", defaultBscRPC)
+	gasPrice := rpcGasPrice(rpcURL)
+
+	nonceA, err := rpcHexBig(rpcURL, "eth_getTransactionCount", []any{addrA, "pending"})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	nonceB, err := rpcHexBig(rpcURL, "eth_getTransactionCount", []any{addrB, "pending"})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+
+	rawA, _, err := signLegacyTxEIP155(privA, bscChainID, nonceA.Uint64(), gasPrice, 600_000, intentsAddr, big.NewInt(0), dataA)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	rawB, _, err := signLegacyTxEIP155(privB, bscChainID, nonceB.Uint64(), gasPrice, 600_000, intentsAddr, big.NewInt(0), dataB)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	txHashA, err := rpcBroadcast(rpcURL, rawA)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "solverA tx: " + err.Error()})
+		return
+	}
+	txHashB, err := rpcBroadcast(rpcURL, rawB)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "solverB tx: " + err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"intentId": req.IntentID,
+		"solverA":  addrA,
+		"solverB":  addrB,
+		"txHashA":  txHashA,
+		"txHashB":  txHashB,
+	})
+}
+
+type solverSettleReq struct {
+	IntentID uint64 `json:"intentId"`
+}
+
+func fetchIntentMetaOnChain(rpcURL, intentsAddr string, intentID uint64) (map[string]any, error) {
+	metaCall := fmt.Sprintf("0xb7725957%064x", intentID)
+	metaRaw, err := rpcCall(rpcURL, "eth_call", []any{
+		map[string]string{"to": intentsAddr, "data": metaCall},
+		"latest",
+	})
+	if err != nil {
+		return nil, err
+	}
+	hexMeta := strings.TrimPrefix(strings.Trim(string(metaRaw), "\""), "0x")
+	if len(hexMeta) < 512 {
+		return nil, fmt.Errorf("short getIntentMeta result")
+	}
+	senderAddr := "0x" + hexMeta[24:64]
+	if senderAddr == "0x0000000000000000000000000000000000000000" {
+		return nil, nil
+	}
+	statusCode := parseUint64Word(hexMeta[64*6 : 64*7])
+	return map[string]any{
+		"sender":              senderAddr,
+		"tokenIn":             "0x" + hexMeta[64+24:128],
+		"tokenOut":            "0x" + hexMeta[128+24:192],
+		"recipientCommitment": "0x" + hexMeta[192:256],
+		"bidDeadline":         parseUint64Word(hexMeta[256:320]),
+		"claimExpiry":         parseUint64Word(hexMeta[320:384]),
+		"status":              statusLabel(statusCode),
+		"quoteCount":          parseUint64Word(hexMeta[448:512]),
+	}, nil
+}
+
+func handleSolversSettle(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		writeJSON(w, http.StatusNoContent, nil)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	var req solverSettleReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+		return
+	}
+	keyB := envOr("SOLVER_B_PRIVATE_KEY", "")
+	intentsAddr := envOr("CONTRACT_SEALED_INTENTS", "")
+	if keyB == "" || intentsAddr == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "solver not configured"})
+		return
+	}
+
+	rpcURL := envOr("BSC_TESTNET_RPC_URL", defaultBscRPC)
+	meta, err := fetchIntentMetaOnChain(rpcURL, intentsAddr, req.IntentID)
+	if err != nil || meta == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "intent not found"})
+		return
+	}
+	if st, _ := meta["status"].(string); st != "Open" {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "alreadySettled": true, "status": st})
+		return
+	}
+	if qc, _ := meta["quoteCount"].(uint64); qc == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "waiting": "quotes", "retryAfterSec": 3})
+		return
+	}
+
+	// Check current chain timestamp so we never revert on BiddingStillOpen
+	blkRaw, err := rpcCall(rpcURL, "eth_getBlockByNumber", []any{"latest", false})
+	if err == nil {
+		var blk struct {
+			Timestamp string `json:"timestamp"`
+		}
+		if json.Unmarshal(blkRaw, &blk) == nil && strings.HasPrefix(blk.Timestamp, "0x") {
+			if ts, parseErr := strconv.ParseUint(blk.Timestamp[2:], 16, 64); parseErr == nil {
+				dl, _ := meta["bidDeadline"].(uint64)
+				if ts < dl {
+					writeJSON(w, http.StatusOK, map[string]any{
+						"ok":            false,
+						"waiting":       "bidDeadline",
+						"retryAfterSec": (dl - ts) + 2,
+					})
+					return
+				}
+			}
+		}
+	}
+
+	privB, addrB, err := parsePrivKey(keyB)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	nonceB, err := rpcHexBig(rpcURL, "eth_getTransactionCount", []any{addrB, "pending"})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+
+	data := encodeSettleIntent(req.IntentID)
+	raw, _, err := signLegacyTxEIP155(privB, bscChainID, nonceB.Uint64(), rpcGasPrice(rpcURL), 2_800_000, intentsAddr, big.NewInt(0), data)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	txHash, err := rpcBroadcast(rpcURL, raw)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "settle failed: " + err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"intentId": req.IntentID,
+		"txHash":   txHash,
 	})
 }
 
 type spyInspectReq struct {
 	ContractAddress string `json:"contractAddress"`
 	IntentID        uint64 `json:"intentId"`
-}
-
-func rpcCall(rpcURL, method string, params any) (json.RawMessage, error) {
-	body, _ := json.Marshal(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      1,
-		"method":  method,
-		"params":  params,
-	})
-	cli := fetch.NewClient()
-	req, err := fetch.NewRequest(context.Background(), http.MethodPost, rpcURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := cli.Do(req, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	var parsed struct {
-		Result json.RawMessage `json:"result"`
-		Error  *struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, err
-	}
-	if parsed.Error != nil {
-		return nil, fmt.Errorf("rpc error: %s", parsed.Error.Message)
-	}
-	return parsed.Result, nil
-}
-
-func parseUint64Word(word string) uint64 {
-	if len(word) < 16 {
-		return 0
-	}
-	v, err := strconv.ParseUint(word[len(word)-16:], 16, 64)
-	if err != nil {
-		return 0
-	}
-	return v
-}
-
-func statusLabel(code uint64) string {
-	switch code {
-	case 0:
-		return "Open"
-	case 1:
-		return "Settled"
-	case 2:
-		return "Claimed"
-	case 3:
-		return "Refunded"
-	default:
-		return "Unknown"
-	}
 }
 
 func handleSpyInspect(w http.ResponseWriter, r *http.Request) {
@@ -284,7 +696,6 @@ func handleSpyInspect(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if req.IntentID > 0 {
-			// getIntentEncryptedHandles(uint256) => 0x739ec441
 			callData := fmt.Sprintf("0x739ec441%064x", req.IntentID)
 			handlesRaw, callErr := rpcCall(rpcURL, "eth_call", []any{
 				map[string]string{"to": contractAddr, "data": callData},
@@ -301,31 +712,8 @@ func handleSpyInspect(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			// getIntentMeta(uint256) => 0xb7725957
-			metaCall := fmt.Sprintf("0xb7725957%064x", req.IntentID)
-			metaRaw, metaErr := rpcCall(rpcURL, "eth_call", []any{
-				map[string]string{"to": contractAddr, "data": metaCall},
-				"latest",
-			})
-			if metaErr == nil {
-				hexMeta := strings.TrimPrefix(strings.Trim(string(metaRaw), "\""), "0x")
-				if len(hexMeta) >= 512 {
-					senderWord := hexMeta[0:64]
-					senderAddr := "0x" + senderWord[24:64]
-					if senderAddr != "0x0000000000000000000000000000000000000000" {
-						statusCode := parseUint64Word(hexMeta[64*6 : 64*7])
-						result["onChainMeta"] = map[string]any{
-							"sender":              senderAddr,
-							"tokenIn":             "0x" + hexMeta[64+24:128],
-							"tokenOut":            "0x" + hexMeta[128+24:192],
-							"recipientCommitment": "0x" + hexMeta[192:256],
-							"bidDeadline":         parseUint64Word(hexMeta[256:320]),
-							"claimExpiry":         parseUint64Word(hexMeta[320:384]),
-							"status":              statusLabel(statusCode),
-							"quoteCount":          parseUint64Word(hexMeta[448:512]),
-						}
-					}
-				}
+			if meta, metaErr := fetchIntentMetaOnChain(rpcURL, contractAddr, req.IntentID); metaErr == nil && meta != nil {
+				result["onChainMeta"] = meta
 			}
 		}
 	}
@@ -333,139 +721,13 @@ func handleSpyInspect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-func handleNearTokens(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodOptions {
-		writeJSON(w, http.StatusNoContent, nil)
-		return
-	}
-	baseURL := envOr("ONE_CLICK_BASE_URL", defaultOneClickBase)
-	cli := fetch.NewClient()
-	req, err := fetch.NewRequest(context.Background(), http.MethodGet, baseURL+"/v0/tokens", nil)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	resp, err := cli.Do(req, nil)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-
-	var all []map[string]any
-	if err := json.Unmarshal(raw, &all); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "invalid 1Click token response"})
-		return
-	}
-
-	bscTokens := make([]map[string]any, 0, 12)
-	for _, t := range all {
-		if bc, _ := t["blockchain"].(string); bc == "bsc" {
-			sym, _ := t["symbol"].(string)
-			if !strings.Contains(sym, "DEPRECATED") {
-				bscTokens = append(bscTokens, t)
-			}
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"mainnetOnly":      true,
-		"testnetAvailable": false,
-		"endpoint":         baseURL + "/v0/tokens",
-		"bscTokens":        bscTokens,
-	})
-}
-
-type nearQuoteReq struct {
-	PayoutAddress string `json:"payoutAddress"`
-	AmountUnits   string `json:"amountUnits"`
-	OriginAsset   string `json:"originAsset"`
-	DestAsset     string `json:"destAsset"`
-}
-
-func handleNearQuotePreview(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodOptions {
-		writeJSON(w, http.StatusNoContent, nil)
-		return
-	}
-	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
-		return
-	}
-
-	var req nearQuoteReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
-		return
-	}
-	if req.OriginAsset == "" {
-		req.OriginAsset = "nep141:bnb-0x55d398326f99059ff775485246999027b3197955.omdep.near"
-	}
-	if req.DestAsset == "" {
-		req.DestAsset = "nep141:wrap.near"
-	}
-	if req.AmountUnits == "" {
-		req.AmountUnits = "500000000000000000000"
-	}
-	if req.PayoutAddress == "" {
-		req.PayoutAddress = "postseal.near"
-	}
-
-	quotePayload := map[string]any{
-		"dry":               true,
-		"swapType":          "EXACT_INPUT",
-		"slippageTolerance": 100,
-		"originAsset":       req.OriginAsset,
-		"depositType":       "CONFIDENTIAL_INTENTS",
-		"destinationAsset":  req.DestAsset,
-		"amount":            req.AmountUnits,
-		"refundTo":          req.PayoutAddress,
-		"refundType":        "CONFIDENTIAL_INTENTS",
-		"recipient":         req.PayoutAddress,
-		"recipientType":     "CONFIDENTIAL_INTENTS",
-	}
-
-	apiKey := envOr("ONE_CLICK_API_KEY", "")
-	baseURL := envOr("ONE_CLICK_BASE_URL", defaultOneClickBase)
-
-	if apiKey != "" {
-		body, _ := json.Marshal(quotePayload)
-		cli := fetch.NewClient()
-		httpReq, _ := fetch.NewRequest(context.Background(), http.MethodPost, baseURL+"/v0/quote", bytes.NewReader(body))
-		httpReq.Header.Set("Content-Type", "application/json")
-		httpReq.Header.Set("X-API-Key", apiKey)
-		resp, err := cli.Do(httpReq, nil)
-		if err == nil {
-			defer resp.Body.Close()
-			raw, _ := io.ReadAll(resp.Body)
-			var parsed any
-			_ = json.Unmarshal(raw, &parsed)
-			writeJSON(w, resp.StatusCode, map[string]any{
-				"mode":        "LIVE_MAINNET_1CLICK",
-				"mainnetOnly": true,
-				"endpoint":    baseURL + "/v0/quote",
-				"request":     quotePayload,
-				"response":    parsed,
-			})
-			return
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"mode":        "MAINNET_PAYLOAD_PREVIEW",
-		"mainnetOnly": true,
-		"endpoint":    baseURL + "/v0/quote",
-		"request":     quotePayload,
-	})
-}
-
 func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", handleHealth)
 	mux.HandleFunc("/api/commitment", handleCommitment)
+	mux.HandleFunc("/api/sponsor", handleSponsor)
+	mux.HandleFunc("/api/solvers/bid", handleSolversBid)
+	mux.HandleFunc("/api/solvers/settle", handleSolversSettle)
 	mux.HandleFunc("/api/spy/inspect", handleSpyInspect)
-	mux.HandleFunc("/api/near/tokens", handleNearTokens)
-	mux.HandleFunc("/api/near/quote-preview", handleNearQuotePreview)
 	workers.Serve(mux)
 }

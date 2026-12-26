@@ -18,15 +18,12 @@ export interface HealthResponse {
     ACLAddress: string;
     CoprocessorAddress: string;
     KMSVerifierAddress: string;
-    OfficialCUSDCMock: string;
   };
-  nearConfidentialIntents: {
-    mainnetOnly: boolean;
-    testnetAvailable: boolean;
-    oneClickBaseUrl: string;
-    apiKeyConfigured: boolean;
-    depositType: string;
-    recipientType: string;
+  solvers: {
+    sponsorReady: boolean;
+    solversReady: boolean;
+    solverA: string;
+    solverB: string;
   };
 }
 
@@ -36,6 +33,36 @@ export interface CommitmentResponse {
   saltHex: string;
   commitmentHex: string;
   claimFragment: string;
+}
+
+export interface SponsorResponse {
+  ok: boolean;
+  address: string;
+  gasTxHash?: string;
+  mintTxHash?: string;
+  balanceWei?: string;
+  error?: string;
+}
+
+export interface SolversBidResponse {
+  ok: boolean;
+  intentId: number;
+  solverA: string;
+  solverB: string;
+  txHashA: string;
+  txHashB: string;
+  error?: string;
+}
+
+export interface SolversSettleResponse {
+  ok: boolean;
+  intentId?: number;
+  txHash?: string;
+  alreadySettled?: boolean;
+  status?: string;
+  waiting?: string;
+  retryAfterSec?: number;
+  error?: string;
 }
 
 export interface SpyInspectResponse {
@@ -63,28 +90,4 @@ export interface SpyInspectResponse {
     quoteCount: number;
   };
   error?: string;
-}
-
-export interface NearToken {
-  assetId: string;
-  symbol: string;
-  blockchain: string;
-  decimals: number;
-  price?: number;
-  contractAddress?: string;
-}
-
-export interface NearTokensResponse {
-  mainnetOnly: boolean;
-  testnetAvailable: boolean;
-  endpoint: string;
-  bscTokens: NearToken[];
-}
-
-export interface NearQuotePreviewResponse {
-  mode: string;
-  mainnetOnly: boolean;
-  endpoint: string;
-  request: Record<string, unknown>;
-  response?: unknown;
 }

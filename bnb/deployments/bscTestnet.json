@@ -24,5 +24,9 @@
     "depositType": "CONFIDENTIAL_INTENTS",
     "recipientType": "CONFIDENTIAL_INTENTS",
     "specVersion": "0.1"
+  },
+  "solvers": {
+    "solverA": "0x18AFcB853b732F610E5228d127E43668a2bbB03D",
+    "solverB": "0xcB17a76e5f2b270b477EA6A513f13Bf9D506A1f1"
   }
 }

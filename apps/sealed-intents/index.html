@@ -7,34 +7,89 @@
   <link rel="icon" type="image/svg+xml" href="/logo.svg" />
 </head>
 <body>
+  <!-- ANIMATED MOVING CLOUD BACKGROUND -->
+  <div class="sky" aria-hidden="true">
+    <div class="glow"></div>
+    <svg class="cloud c1" viewBox="0 0 360 140" fill="none">
+      <path d="M56 122H302C329.614 122 352 99.6142 352 72C352 46.5356 332.97 25.5159 308.288 22.3935C298.662 9.0185 282.931 0.300003 265.15 0.300003C241.069 0.300003 220.692 16.2597 214.115 38.2211C206.316 33.0306 196.953 30 186.885 30C160.992 30 140 50.9917 140 76.8846C140 77.5082 140.012 78.1289 140.036 78.7465C132.681 74.4557 124.132 72 115 72C87.3858 72 65 94.3858 65 122H56Z" fill="#FFFFFF"/>
+    </svg>
+    <svg class="cloud c2" viewBox="0 0 320 120" fill="none">
+      <path d="M40 108H274C296.091 108 314 90.0914 314 68C314 47.4191 298.458 30.465 278.477 28.2484C268.674 12.4604 251.18 2 231.25 2C206.271 2 185.155 18.4216 178.12 41.0406C170.391 36.5646 161.404 34 151.8 34C122.639 34 99 57.6394 99 86.8C99 87.3834 99.009 87.9647 99.028 88.5435C92.426 84.3879 84.624 82 76.25 82C56.2297 82 40 93.6406 40 108Z" fill="#FFFFFF"/>
+    </svg>
+    <svg class="cloud c3" viewBox="0 0 280 110" fill="none">
+      <path d="M28 96H244C261.673 96 276 81.6731 276 64C276 47.5906 263.646 34.0706 247.737 32.2121C239.266 15.4694 221.869 4 201.8 4C178.665 4 159.092 19.2226 152.662 40.1753C144.842 35.619 135.758 33 126.05 33C97.8559 33 75 55.8559 75 84.05C75 84.7495 75.014 85.4455 75.042 86.1376C67.445 81.5924 58.554 79 49.05 79C37.424 79 28 86.6112 28 96Z" fill="#FFFFFF"/>
+    </svg>
+    <svg class="cloud c4" viewBox="0 0 360 140" fill="none">
+      <path d="M56 122H302C329.614 122 352 99.6142 352 72C352 46.5356 332.97 25.5159 308.288 22.3935C298.662 9.0185 282.931 0.300003 265.15 0.300003C241.069 0.300003 220.692 16.2597 214.115 38.2211C206.316 33.0306 196.953 30 186.885 30C160.992 30 140 50.9917 140 76.8846C140 77.5082 140.012 78.1289 140.036 78.7465C132.681 74.4557 124.132 72 115 72C87.3858 72 65 94.3858 65 122H56Z" fill="#FFFFFF"/>
+    </svg>
+  </div>
+
+  <!-- TOPBAR -->
   <header class="topbar">
     <a class="brand" href="/">
       <img src="/logo.svg" alt="Postseal" class="jewel" />
       <span class="wordmark">Postseal</span>
     </a>
-    <div class="top-actions">
-      <span id="chainChip" class="chip">BSC Testnet · 97</span>
-      <button id="btnWallet" class="pill-btn dark">Connect Wallet</button>
+    <div class="wallet-switch">
+      <button id="btnTempWallet" class="w-pill active" title="Built-in Gas-Sponsored Temp Wallet">
+        <span class="dot"></span>
+        <span id="tempLabel">Temp</span>
+      </button>
+      <button id="btnMetaMask" class="w-pill">MetaMask</button>
     </div>
   </header>
 
+  <!-- CENTERED HERO WITH ICON LETTER REPLACEMENTS -->
+  <section class="hero">
+    <h1 class="hero-title" aria-label="SEALED CASH FOR ANY EMAIL">
+      <span class="hero-line">
+        SE<span class="glyph" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none">
+            <path d="M32 6L58 58H43.5L38.2 46.5H25.8L20.5 58H6L32 6ZM32 23.5L28 35H36L32 23.5Z" fill="#00D632"/>
+          </svg>
+        </span>LED&nbsp;C<span class="glyph" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none">
+            <rect x="6" y="6" width="52" height="52" rx="16" fill="#00D632"/>
+            <path d="M32 16L46 48H37.8L35 41H29L26.2 48H18L32 16ZM32 26.5L30 34H34L32 26.5Z" fill="#FFFFFF"/>
+          </svg>
+        </span>SH
+      </span>
+      <span class="hero-line">
+        F<span class="glyph" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none">
+            <circle cx="32" cy="34" r="24" stroke="#000000" stroke-width="11"/>
+            <rect x="27" y="25" width="10" height="16" rx="5" fill="#00D632"/>
+          </svg>
+        </span>R&nbsp;ANY&nbsp;<span class="glyph" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none">
+            <rect x="6" y="10" width="52" height="44" rx="14" fill="#00D632"/>
+            <path d="M16 22L32 34L48 22" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M22 42H42" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+          </svg>
+        </span>MAIL
+      </span>
+    </h1>
+    <div class="hero-meta">
+      <span id="chainChip" class="hero-chip">BSC Testnet · Zama FHE</span>
+    </div>
+  </section>
+
+  <!-- CENTERED APP SHELL -->
   <main class="shell">
-    <!-- LEFT: CASH APP ACTION CARD -->
+    <!-- LEFT: LAYMAN 2-TAB CASH APP CARD -->
     <section class="card light-card">
       <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="send">Send</button>
-        <button class="tab" data-tab="solve">Solve</button>
+        <button class="tab active" data-tab="pay">Pay</button>
         <button class="tab" data-tab="claim">Claim</button>
-        <button class="tab" data-tab="rail">NEAR Rail</button>
       </nav>
 
-      <!-- SEND TAB -->
-      <div class="pane active" id="pane-send">
+      <!-- PAY TAB -->
+      <div class="pane active" id="pane-pay">
         <div class="chip-row">
           <span class="bal-label">cUSDT <strong id="balCUSDT">•••</strong></span>
           <div class="chip-actions">
             <button id="btnRevealUsdt" class="chip-btn">Reveal</button>
-            <button id="btnMintUsdt" class="chip-btn">Mint 1,000</button>
+            <button id="btnFundTemp" class="chip-btn">Fund</button>
           </div>
         </div>
 
@@ -54,43 +109,25 @@
           </label>
         </div>
 
-        <button id="btnSend" class="pill-btn green full">Seal &amp; Send</button>
-        <div id="sendOut" class="result-pill" style="display:none;"></div>
-      </div>
-
-      <!-- SOLVE TAB -->
-      <div class="pane" id="pane-solve">
-        <div class="chip-row">
-          <span class="bal-label">cBNB <strong id="balCBNB">•••</strong></span>
-          <div class="chip-actions">
-            <button id="btnMintBnb" class="chip-btn">Mint 1,000</button>
-            <button id="btnRegSolver" class="chip-btn">Register Solver</button>
+        <button id="btnPay" class="pill-btn green full">Pay Privately</button>
+        <div id="payStatus" class="result-pill" style="display:none;"></div>
+        <div id="shareBox" class="share-box" style="display:none;">
+          <div class="share-row">
+            <span>Claim Link</span>
+            <div class="chip-actions">
+              <button id="btnCopyLink" class="chip-btn">Copy</button>
+              <button id="btnOpenClaim" class="chip-btn green-chip">Open Claim</button>
+            </div>
           </div>
+          <code id="shareUrl" class="share-url"></code>
         </div>
-
-        <div class="field-group">
-          <label class="field">
-            <span>Intent #</span>
-            <input id="solveIntentId" type="number" value="1" min="1" />
-          </label>
-          <label class="field">
-            <span>Quote (cBNB)</span>
-            <input id="quoteOut" type="number" value="515" min="1" />
-          </label>
-        </div>
-
-        <div class="btn-row">
-          <button id="btnQuote" class="pill-btn dark full">Submit Quote</button>
-          <button id="btnSettle" class="pill-btn green full">Settle</button>
-        </div>
-        <div id="solveOut" class="result-pill" style="display:none;"></div>
       </div>
 
       <!-- CLAIM TAB -->
       <div class="pane" id="pane-claim">
         <div class="chip-row">
-          <span class="bal-label">cBNB <strong id="claimBal">•••</strong></span>
-          <button id="btnRevealBnb" class="chip-btn">Reveal Balance</button>
+          <span class="bal-label">cBNB <strong id="balCBNB">•••</strong></span>
+          <button id="btnRevealBnb" class="chip-btn">Reveal</button>
         </div>
 
         <div class="field-group">
@@ -112,27 +149,8 @@
           </label>
         </div>
 
-        <button id="btnClaim" class="pill-btn green full">Claim cBNB</button>
-        <div id="claimOut" class="result-pill" style="display:none;"></div>
-      </div>
-
-      <!-- NEAR RAIL TAB -->
-      <div class="pane" id="pane-rail">
-        <div class="rail-rows">
-          <div class="rail-row">
-            <span>BSC Testnet</span>
-            <span class="status-tag ok">Live · Zama FHE</span>
-          </div>
-          <div class="rail-row">
-            <span>NEAR Intents</span>
-            <span class="status-tag warn">Mainnet Only · No Testnet</span>
-          </div>
-        </div>
-
-        <div id="nearTokensBox" class="token-pills"></div>
-
-        <button id="btnNearQuote" class="pill-btn dark full">Preview Mainnet Quote</button>
-        <pre id="nearQuoteOut" class="code-out" style="display:none;"></pre>
+        <button id="btnClaim" class="pill-btn green full">Claim Privately</button>
+        <div id="claimStatus" class="result-pill" style="display:none;"></div>
       </div>
     </section>
 
@@ -156,8 +174,8 @@
           <span id="rowMinOut" class="audit-val safe">HIDDEN</span>
         </div>
         <div class="audit-row">
-          <span>Quotes</span>
-          <span id="rowQuotes" class="audit-val safe">HIDDEN</span>
+          <span>Solvers</span>
+          <span id="rowSolvers" class="audit-val safe">BLIND</span>
         </div>
         <div class="audit-row">
           <span>Recipient</span>
@@ -167,7 +185,7 @@
 
       <div class="spy-rpc">
         <div class="rpc-head">
-          <span id="rpcBlock">BSC Block —</span>
+          <span id="rpcBlock">BSC #—</span>
           <button id="btnInspect" class="rpc-btn">Inspect</button>
         </div>
         <div id="spyFeed" class="spy-feed"></div>

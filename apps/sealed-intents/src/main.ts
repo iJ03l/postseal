@@ -9,6 +9,7 @@ import {
   type EIP1193Provider,
   type Hex,
 } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bscTestnet as viemBscTestnet } from "viem/chains";
 import { ZamaSDK, memoryStorage } from "@zama-fhe/sdk";
 import { bscTestnet as zamaBscTestnet } from "@zama-fhe/sdk/chains";
@@ -18,8 +19,9 @@ import { CONFIDENTIAL_TOKEN_ABI, SEALED_INTENTS_ABI } from "./abi";
 import type {
   CommitmentResponse,
   HealthResponse,
-  NearQuotePreviewResponse,
-  NearTokensResponse,
+  SolversBidResponse,
+  SolversSettleResponse,
+  SponsorResponse,
   SpyInspectResponse,
 } from "./types";
 
@@ -30,9 +32,11 @@ declare global {
 }
 
 const ONE = 1_000_000n;
+const TEMP_KEY_STORAGE = "postseal_temp_bsc_key_v1";
 
 interface State {
   mode: "sealed" | "public";
+  walletKind: "temp" | "metamask";
   health: HealthResponse | null;
   account: Address | null;
   sdk: ZamaSDK | null;
@@ -41,6 +45,7 @@ interface State {
   intentId: number;
   saltHex: Hex | null;
   commitmentHex: Hex | null;
+  claimLink: string | null;
   lastAmount: string;
   lastMinOut: string;
   lastHandles: { in?: string; min?: string; settled?: string };
@@ -48,6 +53,7 @@ interface State {
 
 const state: State = {
   mode: "sealed",
+  walletKind: "temp",
   health: null,
   account: null,
   sdk: null,
@@ -56,6 +62,7 @@ const state: State = {
   intentId: 1,
   saltHex: null,
   commitmentHex: null,
+  claimLink: null,
   lastAmount: "500",
   lastMinOut: "480",
   lastHandles: {},
@@ -74,10 +81,15 @@ function addSpy(html: string): void {
   $("spyFeed").prepend(div);
 }
 
-function setResult(id: string, html: string): void {
+function setStatus(id: string, html: string): void {
   const box = $(id);
   box.style.display = "block";
   box.innerHTML = html;
+}
+
+function txLink(hash: string): string {
+  const exp = state.health?.network.explorer || "https://testnet.bscscan.com";
+  return `<a href="${exp}/tx/${hash}" target="_blank" rel="noreferrer">${hash.slice(0, 10)}…</a>`;
 }
 
 function renderAudit(): void {
@@ -85,7 +97,7 @@ function renderAudit(): void {
   const rows: [string, string][] = [
     ["rowAmount", sealed ? (state.lastHandles.in ? `${state.lastHandles.in.slice(0, 12)}…` : "HIDDEN") : `${state.lastAmount} USDT`],
     ["rowMinOut", sealed ? (state.lastHandles.min ? `${state.lastHandles.min.slice(0, 12)}…` : "HIDDEN") : `${state.lastMinOut} BNB`],
-    ["rowQuotes", sealed ? "HIDDEN" : "EXPOSED"],
+    ["rowSolvers", sealed ? "BLIND" : "EXPOSED"],
     ["rowRecipient", sealed ? (state.commitmentHex ? `${state.commitmentHex.slice(0, 12)}…` : "HIDDEN") : $<HTMLInputElement>("recipientEmail").value],
   ];
   for (const [id, text] of rows) {
@@ -95,48 +107,59 @@ function renderAudit(): void {
   }
 }
 
-function txLink(hash: string): string {
-  const exp = state.health?.network.explorer || "https://testnet.bscscan.com";
-  return `<a href="${exp}/tx/${hash}" target="_blank" rel="noreferrer">${hash.slice(0, 10)}…</a>`;
+function getOrCreateTempKey(): Hex {
+  let key = localStorage.getItem(TEMP_KEY_STORAGE);
+  if (!key || !key.startsWith("0x") || key.length !== 66) {
+    key = generatePrivateKey();
+    localStorage.setItem(TEMP_KEY_STORAGE, key);
+  }
+  return key as Hex;
 }
 
-function requireDeployed(): {
-  intents: Address;
-  cUSDT: Address;
-  cBNB: Address;
-  sdk: ZamaSDK;
-  account: Address;
-  publicClient: NonNullable<State["publicClient"]>;
-  walletClient: NonNullable<State["walletClient"]>;
-} {
-  if (!state.account || !state.sdk || !state.publicClient || !state.walletClient) {
-    throw new Error("Connect wallet on BSC Testnet first");
-  }
-  const c = state.health?.contracts;
-  if (!c?.PostsealSealedIntents || !c?.cUSDT || !c?.cBNB) {
-    throw new Error("BSC Testnet contracts not configured yet");
-  }
-  return {
-    intents: c.PostsealSealedIntents as Address,
-    cUSDT: c.cUSDT as Address,
-    cBNB: c.cBNB as Address,
-    sdk: state.sdk,
-    account: state.account,
-    publicClient: state.publicClient,
-    walletClient: state.walletClient,
-  };
+function initTempWallet(): void {
+  const rpcUrl = state.health?.network.rpcUrl || "https://bsc-testnet.bnbchain.org";
+  const account = privateKeyToAccount(getOrCreateTempKey());
+  const publicClient = createPublicClient({
+    chain: viemBscTestnet,
+    transport: http(rpcUrl),
+  });
+  const walletClient = createWalletClient({
+    account,
+    chain: viemBscTestnet,
+    transport: http(rpcUrl),
+  });
+  const cfg = createConfig({
+    chains: [zamaBscTestnet],
+    publicClient,
+    walletClient,
+    storage: memoryStorage,
+    relayers: {
+      [zamaBscTestnet.id]: web({ offloadWorker: "/encrypt.worker.js" }),
+    },
+  });
+
+  state.walletKind = "temp";
+  state.account = account.address;
+  state.publicClient = publicClient;
+  state.walletClient = walletClient;
+  state.sdk = new ZamaSDK(cfg);
+
+  $("btnTempWallet").classList.add("active");
+  $("btnMetaMask").classList.remove("active");
+  $("tempLabel").textContent = `Temp · ${account.address.slice(0, 6)}…`;
+  $<HTMLInputElement>("payoutAddr").value = account.address;
 }
 
-async function connectWallet(): Promise<void> {
+async function connectMetaMask(): Promise<void> {
   if (!window.ethereum) {
-    alert("Install MetaMask or an EIP-1193 wallet.");
+    alert("MetaMask not found. Temp Wallet is already active!");
     return;
   }
   const accounts = (await window.ethereum.request({
     method: "eth_requestAccounts",
   })) as Address[];
-  const account = accounts[0];
-  if (!account) return;
+  const addr = accounts[0];
+  if (!addr) return;
 
   try {
     await window.ethereum.request({
@@ -164,11 +187,10 @@ async function connectWallet(): Promise<void> {
     transport: http(rpcUrl),
   });
   const walletClient = createWalletClient({
-    account,
+    account: addr,
     chain: viemBscTestnet,
     transport: custom(window.ethereum),
   });
-
   const cfg = createConfig({
     chains: [zamaBscTestnet],
     publicClient,
@@ -180,34 +202,85 @@ async function connectWallet(): Promise<void> {
     },
   });
 
-  state.account = account;
+  state.walletKind = "metamask";
+  state.account = addr;
   state.publicClient = publicClient;
   state.walletClient = walletClient;
   state.sdk = new ZamaSDK(cfg);
 
-  $("btnWallet").textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
-  $<HTMLInputElement>("payoutAddr").value = account;
-  addSpy(`Wallet <span class="c-ok">${account}</span>`);
+  $("btnMetaMask").classList.add("active");
+  $("btnTempWallet").classList.remove("active");
+  $("btnMetaMask").textContent = `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+  $<HTMLInputElement>("payoutAddr").value = addr;
+  addSpy(`MetaMask <span class="c-ok">${addr.slice(0, 14)}…</span>`);
 }
 
-async function mintToken(tokenAddr: Address, labelId: string, symbol: string): Promise<void> {
-  const { account, publicClient, walletClient } = requireDeployed();
-  setResult(labelId, `Minting 1,000 ${symbol}…`);
-  const hash = await walletClient.writeContract({
-    account,
-    chain: viemBscTestnet,
-    address: tokenAddr,
-    abi: CONFIDENTIAL_TOKEN_ABI,
-    functionName: "faucetMint",
-    args: [account, 1000n * ONE],
+function getReady(): {
+  intents: Address;
+  cUSDT: Address;
+  cBNB: Address;
+  solverA: Address;
+  solverB: Address;
+  sdk: ZamaSDK;
+  account: Address;
+  publicClient: NonNullable<State["publicClient"]>;
+  walletClient: NonNullable<State["walletClient"]>;
+} {
+  const c = state.health?.contracts;
+  const s = state.health?.solvers;
+  if (!c?.PostsealSealedIntents || !c?.cUSDT || !c?.cBNB || !s?.solverA || !s?.solverB) {
+    throw new Error("Contracts loading…");
+  }
+  if (!state.account || !state.sdk || !state.publicClient || !state.walletClient) {
+    initTempWallet();
+  }
+  return {
+    intents: c.PostsealSealedIntents as Address,
+    cUSDT: c.cUSDT as Address,
+    cBNB: c.cBNB as Address,
+    solverA: s.solverA as Address,
+    solverB: s.solverB as Address,
+    sdk: state.sdk!,
+    account: state.account!,
+    publicClient: state.publicClient!,
+    walletClient: state.walletClient!,
+  };
+}
+
+async function ensureFundedWallet(mintCUSDT: boolean): Promise<void> {
+  const { account, cUSDT, publicClient } = getReady();
+  const res = await fetch("/api/sponsor", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ address: account, mintCUSDT }),
   });
-  await publicClient.waitForTransactionReceipt({ hash });
-  setResult(labelId, `Minted 1,000 ${symbol} · ${txLink(hash)}`);
-  addSpy(`Mint ${symbol} ${txLink(hash)}`);
+  const data = (await res.json()) as SponsorResponse;
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || "Sponsor drip failed");
+  }
+  if (data.gasTxHash) {
+    addSpy(`Temp gas ${txLink(data.gasTxHash)}`);
+    await publicClient.waitForTransactionReceipt({ hash: data.gasTxHash as Hex });
+  }
+  if (data.mintTxHash) {
+    addSpy(`Mint 1,000 cUSDT ${txLink(data.mintTxHash)}`);
+    await publicClient.waitForTransactionReceipt({ hash: data.mintTxHash as Hex });
+  }
+  if (mintCUSDT) {
+    const handle = await publicClient.readContract({
+      address: cUSDT,
+      abi: CONFIDENTIAL_TOKEN_ABI,
+      functionName: "confidentialBalanceOf",
+      args: [account],
+    });
+    if (!handle || handle === "0x0000000000000000000000000000000000000000000000000000000000000000") {
+      throw new Error("cUSDT balance sync pending");
+    }
+  }
 }
 
 async function ensureOperator(tokenAddr: Address, operator: Address): Promise<void> {
-  const { account, publicClient, walletClient } = requireDeployed();
+  const { account, publicClient, walletClient } = getReady();
   const ok = await publicClient.readContract({
     address: tokenAddr,
     abi: CONFIDENTIAL_TOKEN_ABI,
@@ -223,9 +296,10 @@ async function ensureOperator(tokenAddr: Address, operator: Address): Promise<vo
     abi: CONFIDENTIAL_TOKEN_ABI,
     functionName: "setOperator",
     args: [operator, until],
+    gasPrice: 100_000_000n,
   });
   await publicClient.waitForTransactionReceipt({ hash });
-  addSpy(`Operator approved ${txLink(hash)}`);
+  addSpy(`Approve ${txLink(hash)}`);
 }
 
 async function inspectSpy(): Promise<void> {
@@ -245,65 +319,71 @@ async function inspectSpy(): Promise<void> {
   const blockNum = data.latestBlockHex ? parseInt(data.latestBlockHex, 16) : 0;
   $("rpcBlock").textContent = `BSC #${blockNum.toLocaleString()}`;
 
-  if (data.onChainHandles) {
+  if (data.onChainHandles && data.onChainMeta) {
     state.lastHandles = {
       in: data.onChainHandles.amountInHandle,
       min: data.onChainHandles.minAmountOutHandle,
       settled: data.onChainHandles.settledAmountOutHandle,
     };
+    state.commitmentHex = data.onChainMeta.recipientCommitment as Hex;
     renderAudit();
     addSpy(
-      `Intent #${state.intentId} · ${data.onChainMeta?.status || "On-Chain"}<br/>` +
+      `Intent #${state.intentId} · <span class="c-ok">${data.onChainMeta.status}</span> (${data.onChainMeta.quoteCount} blind bids)<br/>` +
         `in: <span class="c-ok">${data.onChainHandles.amountInHandle.slice(0, 18)}…</span><br/>` +
         `min: <span class="c-ok">${data.onChainHandles.minAmountOutHandle.slice(0, 18)}…</span>`
     );
-  } else if (data.contractDeployed) {
-    addSpy(`Escrow live · ${data.bytecodeBytes} bytes`);
   }
 }
 
-async function loadHealth(): Promise<void> {
-  const res = await fetch("/api/health");
-  const data = (await res.json()) as HealthResponse;
-  state.health = data;
-  const deployed = Boolean(data.contracts.PostsealSealedIntents);
-  $("chainChip").textContent = deployed ? "BSC Testnet · Live" : "BSC Testnet · 97";
+function switchTab(tab: string): void {
+  document.querySelectorAll(".tab").forEach((b) => {
+    b.classList.toggle("active", (b as HTMLElement).dataset.tab === tab);
+  });
+  document.querySelectorAll(".pane").forEach((p) => {
+    p.classList.toggle("active", p.id === `pane-${tab}`);
+  });
+}
 
-  const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+function applyHashParams(): void {
+  const raw = window.location.hash.replace(/^#/, "");
+  if (!raw) return;
+  const params = new URLSearchParams(raw);
+  const id = params.get("intent");
   const salt = params.get("salt");
-  const id = params.get("intent_id");
-  if (salt) $<HTMLInputElement>("claimSalt").value = salt.startsWith("0x") ? salt : `0x${salt}`;
-  if (id) {
-    $<HTMLInputElement>("claimIntentId").value = id;
-    $<HTMLInputElement>("solveIntentId").value = id;
+  const email = params.get("email");
+  if (id && salt) {
     state.intentId = Number(id);
+    $<HTMLInputElement>("claimIntentId").value = id;
+    $<HTMLInputElement>("claimSalt").value = salt.startsWith("0x") ? salt : `0x${salt}`;
+    if (email) $<HTMLInputElement>("claimEmail").value = email;
+    switchTab("claim");
   }
 }
 
-async function loadNearTokens(): Promise<void> {
-  const res = await fetch("/api/near/tokens");
-  const data = (await res.json()) as NearTokensResponse;
-  const box = $("nearTokensBox");
-  box.innerHTML = data.bscTokens
-    .slice(0, 8)
-    .map((t) => `<span class="token-pill">${t.symbol}</span>`)
-    .join("");
+async function boot(): Promise<void> {
+  const res = await fetch("/api/health");
+  state.health = (await res.json()) as HealthResponse;
+  initTempWallet();
+  applyHashParams();
+  renderAudit();
+  await inspectSpy();
 }
 
-// Tabs
+// Navigation & Wallet Switcher
 document.querySelectorAll<HTMLButtonElement>(".tab").forEach((btn) => {
   btn.onclick = () => {
-    const tab = btn.dataset.tab;
-    if (!tab) return;
-    document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".pane").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    $(`pane-${tab}`).classList.add("active");
-    if (tab === "rail") void loadNearTokens();
+    if (btn.dataset.tab) switchTab(btn.dataset.tab);
   };
 });
 
-// Spy toggle
+$("btnTempWallet").onclick = () => {
+  initTempWallet();
+  addSpy(`Temp Wallet <span class="c-ok">${state.account?.slice(0, 14)}…</span>`);
+};
+
+$("btnMetaMask").onclick = () => void connectMetaMask();
+$("btnInspect").onclick = () => void inspectSpy();
+
 $("modeSealed").onclick = () => {
   state.mode = "sealed";
   $("modeSealed").classList.add("active");
@@ -318,77 +398,69 @@ $("modePublic").onclick = () => {
   renderAudit();
 };
 
-$("btnWallet").onclick = () => void connectWallet();
-$("btnInspect").onclick = () => void inspectSpy();
-
-$("btnMintUsdt").onclick = () => {
+$("btnFundTemp").onclick = async () => {
   try {
-    const { cUSDT } = requireDeployed();
-    void mintToken(cUSDT, "sendOut", "cUSDT");
+    setStatus("payStatus", "Funding gas + 1,000 cUSDT…");
+    await ensureFundedWallet(true);
+    setStatus("payStatus", "Funded 1,000 cUSDT + tBNB");
   } catch (e) {
-    setResult("sendOut", String(e));
-  }
-};
-
-$("btnMintBnb").onclick = () => {
-  try {
-    const { cBNB } = requireDeployed();
-    void mintToken(cBNB, "solveOut", "cBNB");
-  } catch (e) {
-    setResult("solveOut", String(e));
+    setStatus("payStatus", String(e));
   }
 };
 
 $("btnRevealUsdt").onclick = async () => {
   try {
-    const { sdk, cUSDT, account } = requireDeployed();
+    const { sdk, cUSDT, account } = getReady();
     $("balCUSDT").textContent = "…";
     const bal = await sdk.createToken(cUSDT).balanceOf(account);
     $("balCUSDT").textContent = (bal / ONE).toString();
   } catch (e) {
-    setResult("sendOut", String(e));
+    setStatus("payStatus", String(e));
   }
 };
 
 $("btnRevealBnb").onclick = async () => {
   try {
-    const { sdk, cBNB, account } = requireDeployed();
-    $("claimBal").textContent = "…";
+    const { sdk, cBNB, account } = getReady();
+    $("balCBNB").textContent = "…";
     const bal = await sdk.createToken(cBNB).balanceOf(account);
-    $("claimBal").textContent = (bal / ONE).toString();
     $("balCBNB").textContent = (bal / ONE).toString();
   } catch (e) {
-    setResult("claimOut", String(e));
+    setStatus("claimStatus", String(e));
   }
 };
 
-$("btnRegSolver").onclick = async () => {
-  try {
-    const { intents, account, publicClient, walletClient } = requireDeployed();
-    setResult("solveOut", "Registering solver…");
-    const hash = await walletClient.writeContract({
-      account,
-      chain: viemBscTestnet,
-      address: intents,
-      abi: SEALED_INTENTS_ABI,
-      functionName: "registerSolver",
-    });
-    await publicClient.waitForTransactionReceipt({ hash });
-    setResult("solveOut", `Solver registered · ${txLink(hash)}`);
-  } catch (e) {
-    setResult("solveOut", String(e));
-  }
-};
+// LAYMAN 1-CLICK END-TO-END FLOW: SPONSOR -> ENCRYPT -> INTENT -> 2 BLIND SOLVERS -> AUTO-SETTLE -> CLAIM LINK
+$("btnPay").onclick = async () => {
+  const btn = $<HTMLButtonElement>("btnPay");
+  btn.disabled = true;
+  $("shareBox").style.display = "none";
 
-// 1. SEAL & SEND
-$("btnSend").onclick = async () => {
   try {
-    const amountVal = $<HTMLInputElement>("amountIn").value;
-    const minVal = $<HTMLInputElement>("minAmountOut").value;
+    const amountVal = BigInt($<HTMLInputElement>("amountIn").value);
+    const minVal = BigInt($<HTMLInputElement>("minAmountOut").value);
     const email = $<HTMLInputElement>("recipientEmail").value.trim();
-    state.lastAmount = amountVal;
-    state.lastMinOut = minVal;
+    state.lastAmount = amountVal.toString();
+    state.lastMinOut = minVal.toString();
 
+    const { intents, cUSDT, cBNB, solverA, solverB, sdk, account, publicClient, walletClient } = getReady();
+
+    // 1. Check gas + cUSDT on Temp Wallet (auto-sponsor if needed)
+    const balWei = await publicClient.getBalance({ address: account });
+    const cBalHandle = await publicClient.readContract({
+      address: cUSDT,
+      abi: CONFIDENTIAL_TOKEN_ABI,
+      functionName: "confidentialBalanceOf",
+      args: [account],
+    });
+    const zeroHandle = "0x0000000000000000000000000000000000000000000000000000000000000000";
+    if (balWei < 200_000_000_000_000n || !cBalHandle || cBalHandle === zeroHandle) {
+      setStatus("payStatus", "1/5 · Funding Temp Wallet…");
+      await ensureFundedWallet(true);
+    }
+
+    // 2. Salted email commitment + operator approval
+    setStatus("payStatus", "2/5 · Sealing email & FHE inputs…");
     const cRes = await fetch("/api/commitment", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -397,31 +469,43 @@ $("btnSend").onclick = async () => {
     const cData = (await cRes.json()) as CommitmentResponse;
     state.saltHex = cData.saltHex as Hex;
     state.commitmentHex = cData.commitmentHex as Hex;
-    $<HTMLInputElement>("claimSalt").value = cData.saltHex;
-    $<HTMLInputElement>("claimEmail").value = cData.normalizedEmail;
-    renderAudit();
 
-    const { intents, cUSDT, cBNB, sdk, account, publicClient, walletClient } = requireDeployed();
-    setResult("sendOut", "Approving escrow & FHE encrypting…");
     await ensureOperator(cUSDT, intents);
 
-    const nextId = (await publicClient.readContract({
-      address: intents,
-      abi: SEALED_INTENTS_ABI,
-      functionName: "nextIntentId",
-    })) as bigint;
+    // 3. Encrypt intent + blind solver quotes concurrently before sending intent
+    const qAVal = minVal + BigInt(Math.max(5, Math.floor(Number(minVal) * 0.02)));
+    const qBVal = minVal + BigInt(Math.max(12, Math.floor(Number(minVal) * 0.05)));
 
-    const enc = await sdk.encrypt({
-      values: [
-        { value: BigInt(amountVal) * ONE, type: "euint64" },
-        { value: BigInt(minVal) * ONE, type: "euint64" },
-      ],
-      contractAddress: intents,
-      userAddress: account,
-    });
+    const [encIntent, encA, encB, nextId] = await Promise.all([
+      sdk.encrypt({
+        values: [
+          { value: amountVal * ONE, type: "euint64" },
+          { value: minVal * ONE, type: "euint64" },
+        ],
+        contractAddress: intents,
+        userAddress: account,
+      }),
+      sdk.encrypt({
+        values: [{ value: qAVal * ONE, type: "euint64" }],
+        contractAddress: intents,
+        userAddress: solverA,
+      }),
+      sdk.encrypt({
+        values: [{ value: qBVal * ONE, type: "euint64" }],
+        contractAddress: intents,
+        userAddress: solverB,
+      }),
+      publicClient.readContract({
+        address: intents,
+        abi: SEALED_INTENTS_ABI,
+        functionName: "nextIntentId",
+      }) as Promise<bigint>,
+    ]);
 
-    const now = BigInt(Math.floor(Date.now() / 1000));
-    const hash = await walletClient.writeContract({
+    setStatus("payStatus", "3/5 · Sending Sealed Intent…");
+    const freshBlock = await publicClient.getBlock({ blockTag: "latest" });
+    const bidDeadline = freshBlock.timestamp + 30n;
+    const createHash = await walletClient.writeContract({
       account,
       chain: viemBscTestnet,
       address: intents,
@@ -430,111 +514,119 @@ $("btnSend").onclick = async () => {
       args: [
         cUSDT,
         cBNB,
-        enc.encryptedValues[0] as Hex,
-        enc.encryptedValues[1] as Hex,
-        enc.inputProof,
+        encIntent.encryptedValues[0] as Hex,
+        encIntent.encryptedValues[1] as Hex,
+        encIntent.inputProof,
         state.commitmentHex,
-        now + 30n,
-        now + 3600n,
-        "bsc-testnet:ERC7984",
+        bidDeadline,
+        freshBlock.timestamp + 3600n,
+        "",
       ],
+      gasPrice: 100_000_000n,
     });
-    await publicClient.waitForTransactionReceipt({ hash });
-
+    await publicClient.waitForTransactionReceipt({ hash: createHash });
     state.intentId = Number(nextId);
-    $<HTMLInputElement>("solveIntentId").value = String(state.intentId);
-    $<HTMLInputElement>("claimIntentId").value = String(state.intentId);
+    addSpy(`Intent #${state.intentId} ${txLink(createHash)}`);
 
-    setResult(
-      "sendOut",
-      `Intent #${state.intentId} · ${txLink(hash)}<br/>Salt: ${state.saltHex}`
-    );
-    await inspectSpy();
-  } catch (e) {
-    setResult("sendOut", String(e));
-  }
-};
+    // 4. Two autonomous blind solvers submit pre-encrypted competing quotes immediately
+    setStatus("payStatus", "4/5 · Solvers bidding blindly…");
 
-// 2. SUBMIT BLIND SOLVER QUOTE
-$("btnQuote").onclick = async () => {
-  try {
-    const id = BigInt($<HTMLInputElement>("solveIntentId").value);
-    const quoteVal = BigInt($<HTMLInputElement>("quoteOut").value);
-    const { intents, cBNB, sdk, account, publicClient, walletClient } = requireDeployed();
-
-    setResult("solveOut", "Checking solver + encrypting quote…");
-    const isSolver = (await publicClient.readContract({
-      address: intents,
-      abi: SEALED_INTENTS_ABI,
-      functionName: "registeredSolvers",
-      args: [account],
-    })) as boolean;
-    if (!isSolver) {
-      const regHash = await walletClient.writeContract({
-        account,
-        chain: viemBscTestnet,
-        address: intents,
-        abi: SEALED_INTENTS_ABI,
-        functionName: "registerSolver",
-      });
-      await publicClient.waitForTransactionReceipt({ hash: regHash });
+    const bidRes = await fetch("/api/solvers/bid", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        intentId: state.intentId,
+        encQuoteA: encA.encryptedValues[0],
+        inputProofA: encA.inputProof,
+        encQuoteB: encB.encryptedValues[0],
+        inputProofB: encB.inputProof,
+      }),
+    });
+    const bidData = (await bidRes.json()) as SolversBidResponse;
+    if (!bidRes.ok || !bidData.ok) {
+      throw new Error(bidData.error || "Solver bidding failed");
     }
-    await ensureOperator(cBNB, intents);
+    addSpy(`Solver A ${txLink(bidData.txHashA)} · Solver B ${txLink(bidData.txHashB)}`);
+    await Promise.all([
+      publicClient.waitForTransactionReceipt({ hash: bidData.txHashA as Hex }),
+      publicClient.waitForTransactionReceipt({ hash: bidData.txHashB as Hex }),
+    ]);
 
-    const enc = await sdk.encrypt({
-      values: [{ value: quoteVal * ONE, type: "euint64" }],
-      contractAddress: intents,
-      userAddress: account,
-    });
+    // 5. Auto-settle once bidDeadline elapses
+    let settledHash = "";
+    for (let attempt = 0; attempt < 10; attempt++) {
+      setStatus("payStatus", "5/5 · Settling in FHE…");
+      const sRes = await fetch("/api/solvers/settle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ intentId: state.intentId }),
+      });
+      const sData = (await sRes.json()) as SolversSettleResponse;
+      if (sData.ok && sData.txHash) {
+        settledHash = sData.txHash;
+        await publicClient.waitForTransactionReceipt({ hash: settledHash as Hex });
+        break;
+      }
+      if (sData.alreadySettled) break;
+      const waitSec = Math.min(sData.retryAfterSec || 3, 8);
+      setStatus("payStatus", `5/5 · Settling in ${waitSec}s…`);
+      await new Promise((r) => setTimeout(r, waitSec * 1000));
+    }
 
-    const hash = await walletClient.writeContract({
-      account,
-      chain: viemBscTestnet,
-      address: intents,
-      abi: SEALED_INTENTS_ABI,
-      functionName: "submitSealedQuote",
-      args: [id, enc.encryptedValues[0] as Hex, enc.inputProof],
-    });
-    await publicClient.waitForTransactionReceipt({ hash });
-    setResult("solveOut", `Quote sealed · ${txLink(hash)}`);
-    addSpy(`Blind quote #${id} ${txLink(hash)}`);
-  } catch (e) {
-    setResult("solveOut", String(e));
-  }
-};
+    if (settledHash) addSpy(`Settled #${state.intentId} ${txLink(settledHash)}`);
 
-// 3. SETTLE HOMOMORPHICALLY
-$("btnSettle").onclick = async () => {
-  try {
-    const id = BigInt($<HTMLInputElement>("solveIntentId").value);
-    const { intents, account, publicClient, walletClient } = requireDeployed();
-    setResult("solveOut", "Settling inside FHE…");
-    const hash = await walletClient.writeContract({
-      account,
-      chain: viemBscTestnet,
-      address: intents,
-      abi: SEALED_INTENTS_ABI,
-      functionName: "settleIntent",
-      args: [id],
-    });
-    await publicClient.waitForTransactionReceipt({ hash });
-    setResult("solveOut", `Settled #${id} · ${txLink(hash)}`);
+    const link = `${window.location.origin}/#intent=${state.intentId}&salt=${state.saltHex}&email=${encodeURIComponent(cData.normalizedEmail)}`;
+    state.claimLink = link;
+
+    $<HTMLInputElement>("claimIntentId").value = String(state.intentId);
+    $<HTMLInputElement>("claimSalt").value = state.saltHex;
+    $<HTMLInputElement>("claimEmail").value = cData.normalizedEmail;
+
+    setStatus("payStatus", `Paid #${state.intentId} · ${txLink(settledHash || createHash)}`);
+    $("shareUrl").textContent = link;
+    $("shareBox").style.display = "block";
     await inspectSpy();
   } catch (e) {
-    setResult("solveOut", String(e));
+    setStatus("payStatus", String(e));
+  } finally {
+    btn.disabled = false;
   }
 };
 
-// 4. CLAIM & DECRYPT
+$("btnCopyLink").onclick = async () => {
+  if (!state.claimLink) return;
+  await navigator.clipboard.writeText(state.claimLink);
+  $("btnCopyLink").textContent = "Copied";
+  setTimeout(() => {
+    $("btnCopyLink").textContent = "Copy";
+  }, 1500);
+};
+
+$("btnOpenClaim").onclick = () => {
+  if (state.claimLink) window.location.hash = new URL(state.claimLink).hash;
+  switchTab("claim");
+};
+
+// 1-CLICK CLAIM & DECRYPT
 $("btnClaim").onclick = async () => {
+  const btn = $<HTMLButtonElement>("btnClaim");
+  btn.disabled = true;
   try {
     const id = BigInt($<HTMLInputElement>("claimIntentId").value);
     const email = $<HTMLInputElement>("claimEmail").value.trim().toLowerCase();
     const salt = $<HTMLInputElement>("claimSalt").value.trim() as Hex;
     const payout = $<HTMLInputElement>("payoutAddr").value.trim() as Address;
-    const { intents, cBNB, sdk, account, publicClient, walletClient } = requireDeployed();
 
-    setResult("claimOut", "Verifying & claiming…");
+    const { intents, cBNB, sdk, account, publicClient, walletClient } = getReady();
+
+    // If claiming on a brand-new Temp Wallet with 0 gas, sponsor gas cleanly
+    const balWei = await publicClient.getBalance({ address: account });
+    if (balWei < 150_000_000_000_000n) {
+      setStatus("claimStatus", "Funding Temp gas…");
+      await ensureFundedWallet(false);
+    }
+
+    setStatus("claimStatus", "Claiming cBNB…");
     const hash = await walletClient.writeContract({
       account,
       chain: viemBscTestnet,
@@ -542,32 +634,21 @@ $("btnClaim").onclick = async () => {
       abi: SEALED_INTENTS_ABI,
       functionName: "claimWithCommitment",
       args: [id, salt, stringToHex(email), payout],
+      gasPrice: 100_000_000n,
     });
     await publicClient.waitForTransactionReceipt({ hash });
 
+    setStatus("claimStatus", "Decrypting balance…");
     const bal = await sdk.createToken(cBNB).balanceOf(payout);
-    $("claimBal").textContent = (bal / ONE).toString();
-    setResult("claimOut", `Claimed ${(bal / ONE).toString()} cBNB · ${txLink(hash)}`);
+    $("balCBNB").textContent = (bal / ONE).toString();
+    setStatus("claimStatus", `Claimed ${(bal / ONE).toString()} cBNB · ${txLink(hash)}`);
+    addSpy(`Claimed #${id} ${txLink(hash)}`);
     await inspectSpy();
   } catch (e) {
-    setResult("claimOut", String(e));
+    setStatus("claimStatus", String(e));
+  } finally {
+    btn.disabled = false;
   }
 };
 
-// NEAR MAINNET PREVIEW
-$("btnNearQuote").onclick = async () => {
-  const res = await fetch("/api/near/quote-preview", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      payoutAddress: state.account || "postseal.near",
-    }),
-  });
-  const data = (await res.json()) as NearQuotePreviewResponse;
-  const out = $("nearQuoteOut");
-  out.style.display = "block";
-  out.textContent = JSON.stringify(data, null, 2);
-};
-
-renderAudit();
-void loadHealth().then(() => inspectSpy());
+void boot();
