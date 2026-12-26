@@ -25,11 +25,23 @@ postseal is an SDK plus a sealed-server image for paying a Gmail or Google Works
   4. **Claim:** Recipient verifies their email commitment (or Groth16 proof via BSC native `bn256` precompiles `0x06–0x08`) and decrypts their `cBNB` balance via Zama ACL.
 - **How NEAR Intents Connects (Mainnet Only):** NEAR Intents (`intents.near` / `1click.chaindefuser.com`) **has no testnet**, and on mainnet its foreign-to-foreign flows leak BNB-side entry/exit amounts before entering NEAR's private shard (`intents.far`). Postseal seals the BNB leg in FHE first, then routes cross-chain via 1Click `CONFIDENTIAL_INTENTS` on mainnet (`NEAR Rail` tab previews live mainnet BSC tokens from `1click.chaindefuser.com/v0/tokens`).
 
-### Stack & Live URL
+### Live BSC Testnet Deployment (Chain ID 97) & E2E Proof
 - **Free Cloudflare App:** [https://postseal-sealed-intents.idahorjoel.workers.dev](https://postseal-sealed-intents.idahorjoel.workers.dev)
-  - **Go Cloudflare Worker (`apps/sealed-intents/backend/main.go`):** Compiled to WebAssembly (`syumai/workers`), serving `/api/health`, `/api/commitment`, `/api/spy/inspect` (live BSC Testnet RPC inspector), `/api/near/tokens`, and `/api/near/quote-preview`.
-  - **TypeScript Frontend (`apps/sealed-intents/src/`):** Cash App Design System UI (`Satoshi` custom font, `#00D632` Jewel logo, `#0D0E10` Chain Spy card) with `@zama-fhe/sdk` + `viem`.
-- **Smart Contracts (`bnb/contracts/`):** [`PostsealSealedIntents.sol`](bnb/contracts/PostsealSealedIntents.sol), [`ConfidentialToken.sol`](bnb/contracts/ConfidentialToken.sol), [`Groth16ClaimVerifier.sol`](bnb/contracts/Groth16ClaimVerifier.sol), [`ZamaBscConfig.sol`](bnb/contracts/ZamaBscConfig.sol).
+- **Go Cloudflare Worker (`apps/sealed-intents/backend/main.go`):** WebAssembly (`syumai/workers`), serving `/api/health`, `/api/commitment`, `/api/spy/inspect`, `/api/near/tokens`, `/api/near/quote-preview`.
+- **TypeScript Frontend (`apps/sealed-intents/src/`):** Cash App Design System UI (`Satoshi` custom font, `#00D632` Jewel logo, `#0D0E10` Chain Spy card) with `@zama-fhe/sdk` + `viem`.
+
+| Contract | BSC Testnet Address |
+| --- | --- |
+| `PostsealSealedIntents` | [`0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145`](https://testnet.bscscan.com/address/0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145) |
+| `cUSDT` (ERC-7984) | [`0x264503A4d0E8547FF81504a6588D48d63c7dca97`](https://testnet.bscscan.com/address/0x264503A4d0E8547FF81504a6588D48d63c7dca97) |
+| `cBNB` (ERC-7984) | [`0x296445C86F35bf6274cd19F4E260b859AAD6cFd3`](https://testnet.bscscan.com/address/0x296445C86F35bf6274cd19F4E260b859AAD6cFd3) |
+| `Groth16ClaimVerifier` | [`0x2f399C7334429E6589667A26b968240389b56d16`](https://testnet.bscscan.com/address/0x2f399C7334429E6589667A26b968240389b56d16) |
+
+**Live E2E Run on BSC Testnet ([`bscTestnet-e2e.json`](bnb/deployments/bscTestnet-e2e.json)):**
+- `createSealedIntent (#1)`: [0x7468f51d…](https://testnet.bscscan.com/tx/0x7468f51d5efd3933f8e0c223e8c9e5c670e7369ccfabde513c71dff268751e9b)
+- `submitSealedQuote`: [0x7713628d…](https://testnet.bscscan.com/tx/0x7713628d7bd6b044287d4f2215705c4e6515bde9c87598597e6ee41f007af8fb)
+- `settleIntent`: [0x79fb3e1a…](https://testnet.bscscan.com/tx/0x79fb3e1ac8564f91c1d2f2a3fbbd8e03b1026f79e3e816328aea717ad6ba5227)
+- `claimWithCommitment`: [0x18aee7c7…](https://testnet.bscscan.com/tx/0x18aee7c7c6cd6f0bd71d71a46733e93fd3b263ccb22db63e50fce3addef701c7)
 
 ```bash
 # 1. Run Zama fhEVM encrypted smart contract tests (5/5 passing)
@@ -37,7 +49,7 @@ npm install --prefix bnb --legacy-peer-deps
 npm test --prefix bnb
 
 # 2. Deploy & run live E2E on BNB Smart Chain Testnet (Node 22+)
-node bnb/scripts/setup-wallet.cjs   # generates gitignored bnb/.env deployer; fund >= 0.05 tBNB
+node bnb/scripts/setup-wallet.cjs   # generates gitignored bnb/.env deployer; fund >= 0.01 tBNB
 npm run deploy:bsc --prefix bnb
 node bnb/scripts/e2e-bsc.cjs
 

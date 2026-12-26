@@ -9,14 +9,16 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/api/*"
+    ]
   },
   "vars": {
-    "BSC_TESTNET_RPC_URL": "https://bsc-testnet-rpc.publicnode.com",
+    "BSC_TESTNET_RPC_URL": "https://bsc-testnet.bnbchain.org",
     "ONE_CLICK_BASE_URL": "https://1click.chaindefuser.com",
-    "CONTRACT_SEALED_INTENTS": "",
-    "CONTRACT_CUSDT": "",
-    "CONTRACT_CBNB": "",
-    "CONTRACT_VERIFIER": ""
+    "CONTRACT_SEALED_INTENTS": "0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145",
+    "CONTRACT_CUSDT": "0x264503A4d0E8547FF81504a6588D48d63c7dca97",
+    "CONTRACT_CBNB": "0x296445C86F35bf6274cd19F4E260b859AAD6cFd3",
+    "CONTRACT_VERIFIER": "0x2f399C7334429E6589667A26b968240389b56d16"
   }
 }

@@ -1,0 +1,29 @@
+{
+  "network": "bscTestnet",
+  "chainId": 97,
+  "intentId": 1,
+  "deployer": "0x0709cED42b0A2D3AaeE0F0F16ed92DbE706e7701",
+  "contracts": {
+    "cUSDT": "0x264503A4d0E8547FF81504a6588D48d63c7dca97",
+    "cBNB": "0x296445C86F35bf6274cd19F4E260b859AAD6cFd3",
+    "Groth16ClaimVerifier": "0x2f399C7334429E6589667A26b968240389b56d16",
+    "PostsealSealedIntents": "0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145"
+  },
+  "handles": {
+    "amountInHandle": "0xce4fa308e00db0edc8515dd200b450bca66b5217b4ff00000000000000610500",
+    "minAmountOutHandle": "0x53c034d5e8b7c2b6a889010c573387db5299e4c51c0100000000000000610500",
+    "settledAmountOutHandle": "0x6ce050be2a4030e13c96f0dd3d5b4eb29994d69d4cff00000000000000610500"
+  },
+  "txHashes": {
+    "mintCUSDT": "0xa8dd43d6c40a668cf0be91b169a44d882f901ce04e579d823083fe61cb2c33c1",
+    "mintCBNB": "0x8d98ee38fbf546b06d7e7e4afdf8ed98afe917dd07a43475511c70ac2d109b5e",
+    "opCUSDT": "0xb120fd2380d40a606a90b1eb7f504be902f407b7276d775df0e76f1ad70d8e50",
+    "opCBNB": "0x098e5150443b2ab98dec62cd39c36d4834d4d721bcbe05427254bf064e1b30bb",
+    "registerSolver": "0xf5b9587bf79aaa163b01011ac29516e0a1250f351b30d1a11d985c7c1bd015ea",
+    "createSealedIntent": "0x7468f51d5efd3933f8e0c223e8c9e5c670e7369ccfabde513c71dff268751e9b",
+    "submitSealedQuote": "0x7713628d7bd6b044287d4f2215705c4e6515bde9c87598597e6ee41f007af8fb",
+    "settleIntent": "0x79fb3e1ac8564f91c1d2f2a3fbbd8e03b1026f79e3e816328aea717ad6ba5227",
+    "claimWithCommitment": "0x18aee7c7c6cd6f0bd71d71a46733e93fd3b263ccb22db63e50fce3addef701c7"
+  },
+  "ranAt": "2026-12-26T14:46:30.885Z"
+}

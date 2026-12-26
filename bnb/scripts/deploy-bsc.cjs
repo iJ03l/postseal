@@ -28,14 +28,14 @@ async function main() {
 
   const Token = await ethers.getContractFactory("ConfidentialToken");
   const cUSDT = await Token.deploy("Confidential USDT", "cUSDT", "");
-  await cUSDT.waitForDeployment();
+  const r1 = await cUSDT.deploymentTransaction().wait();
   const cUSDTAddr = await cUSDT.getAddress();
-  console.log(`cUSDT (ERC-7984):        ${cUSDTAddr}`);
+  console.log(`cUSDT (ERC-7984):        ${cUSDTAddr} (gas=${r1.gasUsed})`);
 
   const cBNB = await Token.deploy("Confidential BNB", "cBNB", "");
-  await cBNB.waitForDeployment();
+  const r2 = await cBNB.deploymentTransaction().wait();
   const cBNBAddr = await cBNB.getAddress();
-  console.log(`cBNB  (ERC-7984):        ${cBNBAddr}`);
+  console.log(`cBNB  (ERC-7984):        ${cBNBAddr} (gas=${r2.gasUsed})`);
 
   const Verifier = await ethers.getContractFactory("Groth16ClaimVerifier");
   const verifier = await Verifier.deploy(
@@ -45,15 +45,16 @@ async function main() {
     { X: [0, 0], Y: [0, 0] },
     []
   );
-  await verifier.waitForDeployment();
+  const r3 = await verifier.deploymentTransaction().wait();
   const verifierAddr = await verifier.getAddress();
-  console.log(`Groth16ClaimVerifier:    ${verifierAddr}`);
+  console.log(`Groth16ClaimVerifier:    ${verifierAddr} (gas=${r3.gasUsed})`);
 
   const SealedIntents = await ethers.getContractFactory("PostsealSealedIntents");
   const sealedIntents = await SealedIntents.deploy(verifierAddr);
-  await sealedIntents.waitForDeployment();
+  const r4 = await sealedIntents.deploymentTransaction().wait();
   const sealedIntentsAddr = await sealedIntents.getAddress();
-  console.log(`PostsealSealedIntents:   ${sealedIntentsAddr}`);
+  console.log(`PostsealSealedIntents:   ${sealedIntentsAddr} (gas=${r4.gasUsed})`);
+  console.log(`Total deployment gas:    ${r1.gasUsed + r2.gasUsed + r3.gasUsed + r4.gasUsed}`);
 
   const deployment = {
     network: networkName,

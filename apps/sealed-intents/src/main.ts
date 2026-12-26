@@ -151,14 +151,14 @@ async function connectWallet(): Promise<void> {
           chainId: "0x61",
           chainName: "BNB Smart Chain Testnet",
           nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
-          rpcUrls: [state.health?.network.rpcUrl || "https://bsc-testnet-rpc.publicnode.com"],
+          rpcUrls: [state.health?.network.rpcUrl || "https://bsc-testnet.bnbchain.org"],
           blockExplorerUrls: ["https://testnet.bscscan.com"],
         },
       ],
     });
   }
 
-  const rpcUrl = state.health?.network.rpcUrl || "https://bsc-testnet-rpc.publicnode.com";
+  const rpcUrl = state.health?.network.rpcUrl || "https://bsc-testnet.bnbchain.org";
   const publicClient = createPublicClient({
     chain: viemBscTestnet,
     transport: http(rpcUrl),

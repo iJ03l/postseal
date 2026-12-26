@@ -1,11 +1,11 @@
 require("dotenv").config();
 require("@nomicfoundation/hardhat-ethers");
 require("@nomicfoundation/hardhat-chai-matchers");
-require("@fhevm/hardhat-plugin");
+if (!process.argv.includes("bscTestnet")) {
+  require("@fhevm/hardhat-plugin");
+}
 
-const BSC_TESTNET_RPC_URL =
-  process.env.BSC_TESTNET_RPC_URL ||
-  "https://bsc-testnet-rpc.publicnode.com";
+const BSC_TESTNET_RPC_URL = "https://bsc-testnet.bnbchain.org";
 
 const accounts = process.env.BSC_TESTNET_PRIVATE_KEY
   ? [

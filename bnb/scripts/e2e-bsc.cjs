@@ -22,7 +22,7 @@ async function main() {
   const pk = process.env.BSC_TESTNET_PRIVATE_KEY;
   if (!pk) throw new Error("Missing BSC_TESTNET_PRIVATE_KEY in bnb/.env");
   const account = privateKeyToAccount(pk.startsWith("0x") ? pk : `0x${pk}`);
-  const rpcUrl = process.env.BSC_TESTNET_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
+  const rpcUrl = "https://bsc-testnet.bnbchain.org";
 
   const publicClient = createPublicClient({
     chain: viemBscTestnet,
@@ -247,6 +247,8 @@ async function main() {
   const outPath = path.join(__dirname, "..", "deployments", "bscTestnet-e2e.json");
   fs.writeFileSync(outPath, JSON.stringify(receipt, null, 2));
   console.log(`\nLive BSC Testnet E2E PASSED! Saved receipt to ${outPath}`);
+  sdk.terminate();
+  process.exit(0);
 }
 
 main().catch((err) => {

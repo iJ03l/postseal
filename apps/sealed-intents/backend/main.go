@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	defaultBscRPC       = "https://bsc-testnet-rpc.publicnode.com"
+	defaultBscRPC       = "https://bsc-testnet.bnbchain.org"
 	zamaBscACL          = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36"
 	zamaBscCoprocessor  = "0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08"
 	zamaBscKMSVerifier  = "0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB"

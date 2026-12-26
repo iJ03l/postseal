@@ -16,6 +16,13 @@
 - **BSC Testnet:** Full end-to-end flow settles natively in Zama `ERC-7984` (`cUSDT` ↔ `cBNB`).
 - **Mainnet Extension:** `PostsealSealedIntents` shields the BNB origin/exit leg before 1Click `CONFIDENTIAL_INTENTS` execution.
 
+## Live BSC Testnet Contracts (`chainId: 97`)
+
+- `PostsealSealedIntents`: [`0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145`](https://testnet.bscscan.com/address/0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145)
+- `cUSDT` (ERC-7984): [`0x264503A4d0E8547FF81504a6588D48d63c7dca97`](https://testnet.bscscan.com/address/0x264503A4d0E8547FF81504a6588D48d63c7dca97)
+- `cBNB` (ERC-7984): [`0x296445C86F35bf6274cd19F4E260b859AAD6cFd3`](https://testnet.bscscan.com/address/0x296445C86F35bf6274cd19F4E260b859AAD6cFd3)
+- `Groth16ClaimVerifier`: [`0x2f399C7334429E6589667A26b968240389b56d16`](https://testnet.bscscan.com/address/0x2f399C7334429E6589667A26b968240389b56d16)
+
 ## Official Zama BSC Testnet Registry (`chainId: 97`)
 
 Configured in [`contracts/ZamaBscConfig.sol`](contracts/ZamaBscConfig.sol):
@@ -30,7 +37,7 @@ Configured in [`contracts/ZamaBscConfig.sol`](contracts/ZamaBscConfig.sol):
 npm install --legacy-peer-deps
 npm test                           # 5/5 FHEVM tests passing
 
-node scripts/setup-wallet.cjs      # Creates gitignored bnb/.env deployer; fund >= 0.05 tBNB
+node scripts/setup-wallet.cjs      # Creates gitignored bnb/.env deployer; fund >= 0.01 tBNB
 npm run deploy:bsc                 # Deploys cUSDT, cBNB, Groth16ClaimVerifier, PostsealSealedIntents
 node scripts/e2e-bsc.cjs           # Executes full live BSC Testnet E2E via Zama relayer
 ```
