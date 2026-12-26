@@ -80,6 +80,7 @@
     <section class="card light-card">
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="pay">Pay</button>
+        <button class="tab" data-tab="swap">Swap</button>
         <button class="tab" data-tab="claim">Claim</button>
       </nav>
 
@@ -121,6 +122,32 @@
           </div>
           <code id="shareUrl" class="share-url"></code>
         </div>
+      </div>
+
+      <!-- SWAP TAB (1-CLICK SELF SWAP) -->
+      <div class="pane" id="pane-swap">
+        <div class="chip-row">
+          <span class="bal-label"><span id="swapPairLabel">cUSDT → cBNB</span> · Bal <strong id="swapBalIn">•••</strong></span>
+          <div class="chip-actions">
+            <button id="btnSwapFlip" class="chip-btn">Flip ⇅</button>
+            <button id="btnSwapReveal" class="chip-btn">Reveal</button>
+          </div>
+        </div>
+
+        <div class="hero-amount">
+          <input id="swapAmountIn" type="number" value="250" min="1" aria-label="Swap Amount" />
+          <span id="swapInUnit" class="unit">cUSDT</span>
+        </div>
+
+        <div class="field-group">
+          <label class="field">
+            <span id="swapMinOutLabel">Min Out (cBNB)</span>
+            <input id="swapMinOut" type="number" value="240" min="1" />
+          </label>
+        </div>
+
+        <button id="btnSwap" class="pill-btn green full">Swap Privately</button>
+        <div id="swapStatus" class="result-pill" style="display:none;"></div>
       </div>
 
       <!-- CLAIM TAB -->

@@ -19,6 +19,7 @@
     if (opts.minOut != null) params.set("minOut", String(opts.minOut));
     if (opts.payout) params.set("payout", String(opts.payout));
     if (opts.tab) params.set("tab", String(opts.tab));
+    if (opts.pair) params.set("pair", String(opts.pair));
     if (opts.spy) params.set("spy", "1");
 
     var iframe = document.createElement("iframe");
@@ -42,6 +43,7 @@
       }
       if (data.type === "ready" && typeof opts.onReady === "function") opts.onReady(data);
       if (data.type === "paid" && typeof opts.onPaid === "function") opts.onPaid(data);
+      if (data.type === "swapped" && typeof opts.onSwapped === "function") opts.onSwapped(data);
       if (data.type === "claimed" && typeof opts.onClaimed === "function") opts.onClaimed(data);
       container.dispatchEvent(new CustomEvent("postseal:" + data.type, { detail: data }));
     }
@@ -68,6 +70,7 @@
       minOut: scriptEl.dataset.minOut,
       payout: scriptEl.dataset.payout,
       tab: scriptEl.dataset.tab,
+      pair: scriptEl.dataset.pair,
       spy: scriptEl.dataset.spy === "1" || scriptEl.dataset.spy === "true",
     };
     if (document.readyState === "loading") {

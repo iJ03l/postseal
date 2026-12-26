@@ -328,6 +328,7 @@ func handleCommitment(w http.ResponseWriter, r *http.Request) {
 type sponsorReq struct {
 	Address   string `json:"address"`
 	MintCUSDT bool   `json:"mintCUSDT"`
+	MintCBNB  bool   `json:"mintCBNB,omitempty"`
 }
 
 func handleSponsor(w http.ResponseWriter, r *http.Request) {
@@ -351,6 +352,7 @@ func handleSponsor(w http.ResponseWriter, r *http.Request) {
 
 	sponsorKey := envOr("SPONSOR_PRIVATE_KEY", "")
 	cUSDT := envOr("CONTRACT_CUSDT", "")
+	cBNB := envOr("CONTRACT_CBNB", "")
 	if sponsorKey == "" || cUSDT == "" {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "sponsor not configured"})
 		return
@@ -376,7 +378,7 @@ func handleSponsor(w http.ResponseWriter, r *http.Request) {
 	nonce := nonceBig.Uint64()
 	gasPrice := rpcGasPrice(rpcURL)
 
-	var gasTxHash, mintTxHash string
+	var gasTxHash, mintTxHash, mintBnbTxHash string
 	if targetBal.Cmp(big.NewInt(tempWalletMinWei)) < 0 {
 		rawGas, _, err := signLegacyTxEIP155(
 			priv, bscChainID, nonce, gasPrice, 21000,
@@ -395,7 +397,19 @@ func handleSponsor(w http.ResponseWriter, r *http.Request) {
 		nonce++
 	}
 
-	if req.MintCUSDT {
+	mints := []struct {
+		enabled bool
+		token   string
+		dst     *string
+		label   string
+	}{
+		{req.MintCUSDT, cUSDT, &mintTxHash, "cUSDT"},
+		{req.MintCBNB && cBNB != "", cBNB, &mintBnbTxHash, "cBNB"},
+	}
+	for _, m := range mints {
+		if !m.enabled {
+			continue
+		}
 		data, err := encodeFaucetMint(req.Address, 1000*1_000_000)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -403,7 +417,7 @@ func handleSponsor(w http.ResponseWriter, r *http.Request) {
 		}
 		rawMint, _, err := signLegacyTxEIP155(
 			priv, bscChainID, nonce, gasPrice, 500_000,
-			cUSDT, big.NewInt(0), data,
+			m.token, big.NewInt(0), data,
 		)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -411,18 +425,20 @@ func handleSponsor(w http.ResponseWriter, r *http.Request) {
 		}
 		h, err := rpcBroadcast(rpcURL, rawMint)
 		if err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "cUSDT mint failed: " + err.Error()})
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": m.label + " mint failed: " + err.Error()})
 			return
 		}
-		mintTxHash = h
+		*m.dst = h
+		nonce++
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"address":    req.Address,
-		"gasTxHash":  gasTxHash,
-		"mintTxHash": mintTxHash,
-		"balanceWei": targetBal.String(),
+		"ok":            true,
+		"address":       req.Address,
+		"gasTxHash":     gasTxHash,
+		"mintTxHash":    mintTxHash,
+		"mintBnbTxHash": mintBnbTxHash,
+		"balanceWei":    targetBal.String(),
 	})
 }
 
@@ -572,9 +588,10 @@ func handleSolversSettle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
 		return
 	}
+	keyA := envOr("SOLVER_A_PRIVATE_KEY", "")
 	keyB := envOr("SOLVER_B_PRIVATE_KEY", "")
 	intentsAddr := envOr("CONTRACT_SEALED_INTENTS", "")
-	if keyB == "" || intentsAddr == "" {
+	if (keyA == "" && keyB == "") || intentsAddr == "" {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "solver not configured"})
 		return
 	}
@@ -615,19 +632,42 @@ func handleSolversSettle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	privB, addrB, err := parsePrivKey(keyB)
+	var bestKey string
+	var bestBal *big.Int
+	for _, k := range []string{keyB, keyA} {
+		if k == "" {
+			continue
+		}
+		_, a, pErr := parsePrivKey(k)
+		if pErr != nil {
+			continue
+		}
+		bal, bErr := rpcHexBig(rpcURL, "eth_getBalance", []any{a, "latest"})
+		if bErr != nil {
+			bal = big.NewInt(0)
+		}
+		if bestBal == nil || bal.Cmp(bestBal) > 0 {
+			bestKey, bestBal = k, bal
+		}
+	}
+	if bestKey == "" {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no valid solver key"})
+		return
+	}
+	privSettle, addrSettle, err := parsePrivKey(bestKey)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	nonceB, err := rpcHexBig(rpcURL, "eth_getTransactionCount", []any{addrB, "pending"})
+
+	nonce, err := rpcHexBig(rpcURL, "eth_getTransactionCount", []any{addrSettle, "pending"})
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 
 	data := encodeSettleIntent(req.IntentID)
-	raw, _, err := signLegacyTxEIP155(privB, bscChainID, nonceB.Uint64(), rpcGasPrice(rpcURL), 2_800_000, intentsAddr, big.NewInt(0), data)
+	raw, _, err := signLegacyTxEIP155(privSettle, bscChainID, nonce.Uint64(), rpcGasPrice(rpcURL), 2_800_000, intentsAddr, big.NewInt(0), data)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

@@ -23,10 +23,11 @@ _BNB Privacy Hackathon (Zama — Confidential Onchain Finance on BSC Testnet)_
 
 ### How It Works
 - **Zero-Wallet Onboarding (Temp Wallet):** Visitors automatically receive an ephemeral BSC Testnet wallet gas-sponsored by the Go WASM Worker (`/api/sponsor`), or can connect MetaMask anytime.
-- **2-Tab Flow (`Pay` → `Claim`):**
+- **3-Tab Cash App Flow (`Pay` | `Swap` | `Claim`):**
   1. **Pay Privately:** Enter `cUSDT` amount, hidden `Min Out (cBNB)`, and recipient email or `0x` address. Browser encrypts handles via `@zama-fhe/sdk`, signs `setOperator` + `createSealedIntent`, and locks `cUSDT` against a salted SHA-256 commitment.
-  2. **Autonomous Blind Solvers:** Two independent BSC Testnet solver bots (`Solver A` and `Solver B`) submit FHE-encrypted `cBNB` quotes (`submitSealedQuote`) and settle branchlessly (`settleIntent`) in one transaction without seeing size, reserve, or losing quotes.
-  3. **Claim Privately:** Open the claim link (to any email claimer's Temp Wallet or any `0x` payout address), claim encrypted `cBNB`, and decrypt balance cleanly.
+  2. **1-Click Bidirectional Swap (`cUSDT ↔ cBNB`):** Enter input amount and hidden reserve (`Min Out`), flip pair direction (`Flip ⇅`), and click **Swap Privately** — runs the full blind solver auction + FHE settlement + auto-claim straight back to your wallet in one click.
+  3. **Autonomous Blind Solvers:** Two independent BSC Testnet solver bots (`Solver A` and `Solver B`) submit FHE-encrypted quotes (`submitSealedQuote`) and settle branchlessly (`settleIntent`) using balanced gas across solvers without seeing size, reserve, or losing quotes.
+  4. **Claim Privately:** Open any Pay claim link (to any claimer's Temp Wallet or any `0x` payout address), claim encrypted `cBNB`, and decrypt balance cleanly.
 - **On-Chain Chain Spy:** Real-time BSC Testnet RPC inspector displaying ciphertext `euint64` handles and 0% leaked audit status against a public intent comparison toggle.
 
 ### Embeddable Checkout Widget (`?embed=1` & `/embed.js`)

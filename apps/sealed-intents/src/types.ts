@@ -40,6 +40,7 @@ export interface SponsorResponse {
   address: string;
   gasTxHash?: string;
   mintTxHash?: string;
+  mintBnbTxHash?: string;
   balanceWei?: string;
   error?: string;
 }

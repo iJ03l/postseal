@@ -40,6 +40,7 @@ const LAST_CLAIM_STORAGE = "postseal_last_claim_v1";
 interface State {
   mode: "sealed" | "public";
   walletKind: "temp" | "metamask";
+  swapDirection: "usdtToBnb" | "bnbToUsdt";
   health: HealthResponse | null;
   account: Address | null;
   signerAccount: Account | Address | null;
@@ -52,12 +53,15 @@ interface State {
   claimLink: string | null;
   lastAmount: string;
   lastMinOut: string;
+  lastPairIn: string;
+  lastPairOut: string;
   lastHandles: { in?: string; min?: string; settled?: string };
 }
 
 const state: State = {
   mode: "sealed",
   walletKind: "temp",
+  swapDirection: "usdtToBnb",
   health: null,
   account: null,
   signerAccount: null,
@@ -70,6 +74,8 @@ const state: State = {
   claimLink: null,
   lastAmount: "500",
   lastMinOut: "480",
+  lastPairIn: "cUSDT",
+  lastPairOut: "cBNB",
   lastHandles: {},
 };
 
@@ -106,8 +112,8 @@ function txLink(hash: string): string {
 function renderAudit(): void {
   const sealed = state.mode === "sealed";
   const rows: [string, string][] = [
-    ["rowAmount", sealed ? (state.lastHandles.in ? `${state.lastHandles.in.slice(0, 12)}…` : "HIDDEN") : `${state.lastAmount} cUSDT`],
-    ["rowMinOut", sealed ? (state.lastHandles.min ? `${state.lastHandles.min.slice(0, 12)}…` : "HIDDEN") : `${state.lastMinOut} cBNB`],
+    ["rowAmount", sealed ? (state.lastHandles.in ? `${state.lastHandles.in.slice(0, 12)}…` : "HIDDEN") : `${state.lastAmount} ${state.lastPairIn}`],
+    ["rowMinOut", sealed ? (state.lastHandles.min ? `${state.lastHandles.min.slice(0, 12)}…` : "HIDDEN") : `${state.lastMinOut} ${state.lastPairOut}`],
     ["rowSolvers", sealed ? "BLIND" : "EXPOSED"],
     ["rowRecipient", sealed ? (state.commitmentHex ? `${state.commitmentHex.slice(0, 12)}…` : "HIDDEN") : $<HTMLInputElement>("recipientEmail").value],
   ];
@@ -262,12 +268,16 @@ function getReady(): {
   };
 }
 
-async function ensureFundedWallet(mintCUSDT: boolean): Promise<void> {
-  const { account, cUSDT, publicClient } = getReady();
+async function ensureFundedWallet(mintTarget: "none" | "cUSDT" | "cBNB"): Promise<void> {
+  const { account, cUSDT, cBNB, publicClient } = getReady();
   const res = await fetch("/api/sponsor", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ address: account, mintCUSDT }),
+    body: JSON.stringify({
+      address: account,
+      mintCUSDT: mintTarget === "cUSDT",
+      mintCBNB: mintTarget === "cBNB",
+    }),
   });
   const data = (await res.json()) as SponsorResponse;
   if (!res.ok || !data.ok) {
@@ -289,21 +299,23 @@ async function ensureFundedWallet(mintCUSDT: boolean): Promise<void> {
       await new Promise((r) => setTimeout(r, 800));
     }
   }
+  const activeMintHash = mintTarget === "cBNB" ? data.mintBnbTxHash : data.mintTxHash;
   let mintBlock: bigint | undefined;
-  if (data.mintTxHash) {
-    addSpy(`Mint 1,000 cUSDT ${txLink(data.mintTxHash)}`);
-    const mintReceipt = await publicClient.waitForTransactionReceipt({ hash: data.mintTxHash as Hex });
+  if (activeMintHash) {
+    addSpy(`Mint 1,000 ${mintTarget} ${txLink(activeMintHash)}`);
+    const mintReceipt = await publicClient.waitForTransactionReceipt({ hash: activeMintHash as Hex });
     if (mintReceipt.status !== "success") {
-      throw new Error("cUSDT mint transaction reverted");
+      throw new Error(`${mintTarget} mint transaction reverted`);
     }
     mintBlock = mintReceipt.blockNumber;
   }
-  if (mintCUSDT) {
+  if (mintTarget !== "none") {
+    const tokenAddr = mintTarget === "cBNB" ? cBNB : cUSDT;
     let handle: unknown = ZERO_HANDLE;
     for (let i = 0; i < 10; i++) {
       try {
         handle = await publicClient.readContract({
-          address: cUSDT,
+          address: tokenAddr,
           abi: CONFIDENTIAL_TOKEN_ABI,
           functionName: "confidentialBalanceOf",
           args: [account],
@@ -316,7 +328,7 @@ async function ensureFundedWallet(mintCUSDT: boolean): Promise<void> {
       await new Promise((r) => setTimeout(r, 1200));
     }
     if (!handle || handle === ZERO_HANDLE) {
-      throw new Error("cUSDT balance sync pending");
+      throw new Error(`${mintTarget} balance sync pending`);
     }
   }
 }
@@ -444,6 +456,22 @@ function applyHashParams(): void {
   }
 }
 
+function updateSwapLabels(): void {
+  const usdtIn = state.swapDirection === "usdtToBnb";
+  $("swapPairLabel").textContent = usdtIn ? "cUSDT → cBNB" : "cBNB → cUSDT";
+  $("swapInUnit").textContent = usdtIn ? "cUSDT" : "cBNB";
+  $("swapMinOutLabel").textContent = usdtIn ? "Min Out (cBNB)" : "Min Out (cUSDT)";
+  $("swapBalIn").textContent = usdtIn ? $("balCUSDT").textContent || "•••" : $("balCBNB").textContent || "•••";
+}
+
+function parsePositiveInt(inputId: string, label: string): bigint {
+  const raw = $<HTMLInputElement>(inputId).value.trim();
+  if (!/^\d+$/.test(raw) || BigInt(raw) <= 0n) {
+    throw new Error(`Enter integer ${label} > 0`);
+  }
+  return BigInt(raw);
+}
+
 function initEmbedMode(): void {
   const q = new URLSearchParams(window.location.search);
   const isEmbed = q.get("embed") === "1" || q.get("embed") === "true";
@@ -463,16 +491,27 @@ function initEmbedMode(): void {
     if (!window.location.hash) $<HTMLInputElement>("claimEmail").value = to;
   }
   const amount = q.get("amount");
-  if (amount && /^\d+$/.test(amount)) $<HTMLInputElement>("amountIn").value = amount;
+  if (amount && /^\d+$/.test(amount)) {
+    $<HTMLInputElement>("amountIn").value = amount;
+    $<HTMLInputElement>("swapAmountIn").value = amount;
+  }
   const minOut = q.get("minOut");
-  if (minOut && /^\d+$/.test(minOut)) $<HTMLInputElement>("minAmountOut").value = minOut;
+  if (minOut && /^\d+$/.test(minOut)) {
+    $<HTMLInputElement>("minAmountOut").value = minOut;
+    $<HTMLInputElement>("swapMinOut").value = minOut;
+  }
   const payout = q.get("payout");
   if (payout && /^0x[0-9a-fA-F]{40}$/.test(payout)) $<HTMLInputElement>("payoutAddr").value = payout;
+  const pair = (q.get("pair") || "").toLowerCase();
+  if (pair === "cbnb-cusdt" || pair === "bnb-usdt" || pair === "bnb") {
+    state.swapDirection = "bnbToUsdt";
+  }
+  updateSwapLabels();
   const tab = q.get("tab");
-  if (tab === "claim" || tab === "pay") switchTab(tab);
+  if (tab === "claim" || tab === "pay" || tab === "swap") switchTab(tab);
 }
 
-async function revealTokenBalance(tokenAddr: Address, labelId: string): Promise<void> {
+async function revealTokenBalance(tokenAddr: Address, labelId: string): Promise<bigint> {
   const { sdk, account, publicClient } = getReady();
   $(labelId).textContent = "…";
   const handle = await publicClient.readContract({
@@ -483,10 +522,230 @@ async function revealTokenBalance(tokenAddr: Address, labelId: string): Promise<
   });
   if (!handle || handle === ZERO_HANDLE) {
     $(labelId).textContent = "0";
-    return;
+    updateSwapLabels();
+    return 0n;
   }
-  const bal = await sdk.createToken(tokenAddr).balanceOf(account);
-  $(labelId).textContent = (bal / ONE).toString();
+  const bal = (await sdk.createToken(tokenAddr).balanceOf(account)) / ONE;
+  $(labelId).textContent = bal.toString();
+  updateSwapLabels();
+  return bal;
+}
+
+async function submitClaimTx(params: {
+  intentId: bigint;
+  salt: Hex;
+  normalizedEmail: string;
+  payout: Address;
+  statusId: string;
+}): Promise<Hex> {
+  const { intents, account, signerAccount, publicClient, walletClient } = getReady();
+  const balWei = await publicClient.getBalance({ address: account });
+  if (balWei < 150_000_000_000_000n) {
+    setStatus(params.statusId, "Funding Temp gas…");
+    await ensureFundedWallet("none");
+  }
+  setStatus(params.statusId, "Claiming cBNB/cUSDT payout…");
+  const hash = await walletClient.writeContract({
+    account: signerAccount,
+    chain: viemBscTestnet,
+    address: intents,
+    abi: SEALED_INTENTS_ABI,
+    functionName: "claimWithCommitment",
+    args: [params.intentId, params.salt, stringToHex(params.normalizedEmail), params.payout],
+    ...(state.walletKind === "temp" ? { gas: 700_000n } : {}),
+    gasPrice: 100_000_000n,
+  });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") {
+    throw new Error("claimWithCommitment transaction reverted");
+  }
+  return hash;
+}
+
+async function executeSealedIntent(params: {
+  statusId: string;
+  tokenIn: Address;
+  tokenOut: Address;
+  symIn: "cUSDT" | "cBNB";
+  symOut: "cUSDT" | "cBNB";
+  amountVal: bigint;
+  minVal: bigint;
+  recipient: string;
+  persistClaim: boolean;
+}): Promise<{
+  intentId: number;
+  createHash: Hex;
+  settledHash: string;
+  saltHex: Hex;
+  normalizedEmail: string;
+}> {
+  const { intents, solverA, solverB, sdk, account, signerAccount, publicClient, walletClient } = getReady();
+  state.lastAmount = params.amountVal.toString();
+  state.lastMinOut = params.minVal.toString();
+  state.lastPairIn = params.symIn;
+  state.lastPairOut = params.symOut;
+
+  setStatus(params.statusId, "1/5 · Sealing recipient…");
+  const cRes = await fetch("/api/commitment", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: params.recipient }),
+  });
+  const cData = (await cRes.json()) as CommitmentResponse & { error?: string };
+  if (
+    !cRes.ok ||
+    !/^0x[0-9a-fA-F]{64}$/.test(cData.saltHex || "") ||
+    !/^0x[0-9a-fA-F]{64}$/.test(cData.commitmentHex || "")
+  ) {
+    throw new Error(cData.error || "Enter valid email or 0x wallet address");
+  }
+  const saltHex = cData.saltHex as Hex;
+  const commitmentHex = cData.commitmentHex as Hex;
+  state.saltHex = saltHex;
+  state.commitmentHex = commitmentHex;
+
+  const balWei = await publicClient.getBalance({ address: account });
+  const cBalHandle = await publicClient.readContract({
+    address: params.tokenIn,
+    abi: CONFIDENTIAL_TOKEN_ABI,
+    functionName: "confidentialBalanceOf",
+    args: [account],
+  });
+  if (balWei < 200_000_000_000_000n || !cBalHandle || cBalHandle === ZERO_HANDLE) {
+    setStatus(params.statusId, `2/5 · Funding ${params.symIn} & gas…`);
+    await ensureFundedWallet(params.symIn);
+  }
+
+  setStatus(params.statusId, "2/5 · Approving & encrypting FHE…");
+  await ensureOperator(params.tokenIn, intents);
+
+  const qAVal = params.minVal + BigInt(Math.max(5, Math.floor(Number(params.minVal) * 0.02)));
+  const qBVal = params.minVal + BigInt(Math.max(12, Math.floor(Number(params.minVal) * 0.05)));
+
+  const [encIntent, encA, encB, nextId] = await Promise.all([
+    sdk.encrypt({
+      values: [
+        { value: params.amountVal * ONE, type: "euint64" },
+        { value: params.minVal * ONE, type: "euint64" },
+      ],
+      contractAddress: intents,
+      userAddress: account,
+    }),
+    sdk.encrypt({
+      values: [{ value: qAVal * ONE, type: "euint64" }],
+      contractAddress: intents,
+      userAddress: solverA,
+    }),
+    sdk.encrypt({
+      values: [{ value: qBVal * ONE, type: "euint64" }],
+      contractAddress: intents,
+      userAddress: solverB,
+    }),
+    publicClient.readContract({
+      address: intents,
+      abi: SEALED_INTENTS_ABI,
+      functionName: "nextIntentId",
+    }) as Promise<bigint>,
+  ]);
+  if (
+    encIntent.encryptedValues.length < 2 ||
+    !encA.encryptedValues[0] ||
+    !encB.encryptedValues[0] ||
+    !encIntent.inputProof ||
+    !encA.inputProof ||
+    !encB.inputProof
+  ) {
+    throw new Error("FHE encryption returned incomplete handles");
+  }
+
+  setStatus(params.statusId, "3/5 · Sending Sealed Intent…");
+  const freshBlock = await publicClient.getBlock({ blockTag: "latest" });
+  const createHash = await walletClient.writeContract({
+    account: signerAccount,
+    chain: viemBscTestnet,
+    address: intents,
+    abi: SEALED_INTENTS_ABI,
+    functionName: "createSealedIntent",
+    args: [
+      params.tokenIn,
+      params.tokenOut,
+      encIntent.encryptedValues[0] as Hex,
+      encIntent.encryptedValues[1] as Hex,
+      encIntent.inputProof,
+      commitmentHex,
+      freshBlock.timestamp + 30n,
+      freshBlock.timestamp + 3600n,
+      "",
+    ],
+    ...(state.walletKind === "temp" ? { gas: 1_300_000n } : {}),
+    gasPrice: 100_000_000n,
+  });
+  const createReceipt = await publicClient.waitForTransactionReceipt({ hash: createHash });
+  if (createReceipt.status !== "success") {
+    throw new Error("createSealedIntent transaction reverted");
+  }
+
+  const intentId = Number(nextId);
+  state.intentId = intentId;
+  if (params.persistClaim) {
+    const payoutHint = /^0x[0-9a-fA-F]{40}$/.test(cData.normalizedEmail)
+      ? (cData.normalizedEmail as Address)
+      : undefined;
+    fillClaimForm(intentId, saltHex, cData.normalizedEmail, payoutHint);
+    saveLastClaim({ intentId, salt: saltHex, email: cData.normalizedEmail, payout: payoutHint });
+  }
+  addSpy(`Intent #${intentId} (${params.symIn}→${params.symOut}) ${txLink(createHash)}`);
+
+  setStatus(params.statusId, "4/5 · Solvers bidding blindly…");
+  const bidRes = await fetch("/api/solvers/bid", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      intentId,
+      encQuoteA: encA.encryptedValues[0],
+      inputProofA: encA.inputProof,
+      encQuoteB: encB.encryptedValues[0],
+      inputProofB: encB.inputProof,
+    }),
+  });
+  const bidData = (await bidRes.json()) as SolversBidResponse;
+  if (!bidRes.ok || !bidData.ok) {
+    throw new Error(bidData.error || "Solver bidding failed");
+  }
+  addSpy(`Solver A ${txLink(bidData.txHashA)} · Solver B ${txLink(bidData.txHashB)}`);
+  const [bidRecA, bidRecB] = await Promise.all([
+    publicClient.waitForTransactionReceipt({ hash: bidData.txHashA as Hex }),
+    publicClient.waitForTransactionReceipt({ hash: bidData.txHashB as Hex }),
+  ]);
+  if (bidRecA.status !== "success" || bidRecB.status !== "success") {
+    throw new Error("Solver bid transaction reverted");
+  }
+
+  let settledHash = "";
+  for (let attempt = 0; attempt < 10; attempt++) {
+    setStatus(params.statusId, "5/5 · Settling in FHE…");
+    const sRes = await fetch("/api/solvers/settle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ intentId }),
+    });
+    const sData = (await sRes.json()) as SolversSettleResponse;
+    if (sData.ok && sData.txHash) {
+      settledHash = sData.txHash;
+      const settleReceipt = await publicClient.waitForTransactionReceipt({ hash: settledHash as Hex });
+      if (settleReceipt.status !== "success") {
+        throw new Error("settleIntent transaction reverted");
+      }
+      break;
+    }
+    if (sData.alreadySettled) break;
+    const waitSec = Math.min(sData.retryAfterSec || 3, 8);
+    setStatus(params.statusId, `5/5 · Settling in ${waitSec}s…`);
+    await new Promise((r) => setTimeout(r, waitSec * 1000));
+  }
+  if (settledHash) addSpy(`Settled #${intentId} ${txLink(settledHash)}`);
+
+  return { intentId, createHash, settledHash, saltHex, normalizedEmail: cData.normalizedEmail };
 }
 
 async function boot(): Promise<void> {
@@ -513,6 +772,7 @@ document.querySelectorAll<HTMLButtonElement>(".tab").forEach((btn) => {
 
 $("btnTempWallet").onclick = () => {
   initTempWallet();
+  updateSwapLabels();
   addSpy(`Temp Wallet <span class="c-ok">${state.account?.slice(0, 14)}…</span>`);
 };
 
@@ -538,7 +798,7 @@ $("btnFundTemp").onclick = async () => {
   btn.disabled = true;
   try {
     setStatus("payStatus", "Funding gas + 1,000 cUSDT…");
-    await ensureFundedWallet(true);
+    await ensureFundedWallet("cUSDT");
     if (state.walletKind === "temp") {
       try {
         await revealTokenBalance(getReady().cUSDT, "balCUSDT");
@@ -578,209 +838,129 @@ $("btnRevealBnb").onclick = async () => {
   }
 };
 
-// LAYMAN 1-CLICK END-TO-END FLOW: SPONSOR -> ENCRYPT -> INTENT -> 2 BLIND SOLVERS -> AUTO-SETTLE -> CLAIM LINK
+$("btnSwapFlip").onclick = () => {
+  state.swapDirection = state.swapDirection === "usdtToBnb" ? "bnbToUsdt" : "usdtToBnb";
+  updateSwapLabels();
+};
+
+$("btnSwapReveal").onclick = async () => {
+  const btn = $<HTMLButtonElement>("btnSwapReveal");
+  btn.disabled = true;
+  try {
+    const { cUSDT, cBNB } = getReady();
+    const usdtIn = state.swapDirection === "usdtToBnb";
+    await revealTokenBalance(usdtIn ? cUSDT : cBNB, usdtIn ? "balCUSDT" : "balCBNB");
+  } catch (e) {
+    setStatus("swapStatus", String(e));
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+// PAY PRIVATELY TO EMAIL OR 0x ADDRESS
 $("btnPay").onclick = async () => {
   const btn = $<HTMLButtonElement>("btnPay");
   btn.disabled = true;
   $("shareBox").style.display = "none";
 
   try {
-    const rawAmount = $<HTMLInputElement>("amountIn").value.trim();
-    const rawMin = $<HTMLInputElement>("minAmountOut").value.trim();
-    if (!/^\d+$/.test(rawAmount) || BigInt(rawAmount) <= 0n) {
-      throw new Error("Enter integer cUSDT amount > 0");
-    }
-    if (!/^\d+$/.test(rawMin) || BigInt(rawMin) <= 0n) {
-      throw new Error("Enter integer min out > 0");
-    }
-    const amountVal = BigInt(rawAmount);
-    const minVal = BigInt(rawMin);
+    const amountVal = parsePositiveInt("amountIn", "cUSDT amount");
+    const minVal = parsePositiveInt("minAmountOut", "min out");
     const email = $<HTMLInputElement>("recipientEmail").value.trim();
-    if (!email) {
-      throw new Error("Enter recipient email or 0x wallet");
-    }
-    state.lastAmount = amountVal.toString();
-    state.lastMinOut = minVal.toString();
+    if (!email) throw new Error("Enter recipient email or 0x wallet");
 
-    const { intents, cUSDT, cBNB, solverA, solverB, sdk, account, signerAccount, publicClient, walletClient } =
-      getReady();
-
-    // 1. Validate & seal recipient commitment before spending sponsor gas
-    setStatus("payStatus", "1/5 · Sealing recipient…");
-    const cRes = await fetch("/api/commitment", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
+    const { cUSDT, cBNB } = getReady();
+    const out = await executeSealedIntent({
+      statusId: "payStatus",
+      tokenIn: cUSDT,
+      tokenOut: cBNB,
+      symIn: "cUSDT",
+      symOut: "cBNB",
+      amountVal,
+      minVal,
+      recipient: email,
+      persistClaim: true,
     });
-    const cData = (await cRes.json()) as CommitmentResponse & { error?: string };
-    if (
-      !cRes.ok ||
-      !/^0x[0-9a-fA-F]{64}$/.test(cData.saltHex || "") ||
-      !/^0x[0-9a-fA-F]{64}$/.test(cData.commitmentHex || "")
-    ) {
-      throw new Error(cData.error || "Enter valid email or 0x wallet address");
-    }
-    state.saltHex = cData.saltHex as Hex;
-    state.commitmentHex = cData.commitmentHex as Hex;
 
-    // 2. Check gas + cUSDT on Temp Wallet (auto-sponsor if needed)
-    const balWei = await publicClient.getBalance({ address: account });
-    const cBalHandle = await publicClient.readContract({
-      address: cUSDT,
-      abi: CONFIDENTIAL_TOKEN_ABI,
-      functionName: "confidentialBalanceOf",
-      args: [account],
-    });
-    if (balWei < 200_000_000_000_000n || !cBalHandle || cBalHandle === ZERO_HANDLE) {
-      setStatus("payStatus", "2/5 · Funding Temp Wallet…");
-      await ensureFundedWallet(true);
-    }
-
-    setStatus("payStatus", "2/5 · Approving & encrypting FHE…");
-    await ensureOperator(cUSDT, intents);
-
-    // 3. Encrypt intent + blind solver quotes concurrently before sending intent
-    const qAVal = minVal + BigInt(Math.max(5, Math.floor(Number(minVal) * 0.02)));
-    const qBVal = minVal + BigInt(Math.max(12, Math.floor(Number(minVal) * 0.05)));
-
-    const [encIntent, encA, encB, nextId] = await Promise.all([
-      sdk.encrypt({
-        values: [
-          { value: amountVal * ONE, type: "euint64" },
-          { value: minVal * ONE, type: "euint64" },
-        ],
-        contractAddress: intents,
-        userAddress: account,
-      }),
-      sdk.encrypt({
-        values: [{ value: qAVal * ONE, type: "euint64" }],
-        contractAddress: intents,
-        userAddress: solverA,
-      }),
-      sdk.encrypt({
-        values: [{ value: qBVal * ONE, type: "euint64" }],
-        contractAddress: intents,
-        userAddress: solverB,
-      }),
-      publicClient.readContract({
-        address: intents,
-        abi: SEALED_INTENTS_ABI,
-        functionName: "nextIntentId",
-      }) as Promise<bigint>,
-    ]);
-    if (
-      encIntent.encryptedValues.length < 2 ||
-      !encA.encryptedValues[0] ||
-      !encB.encryptedValues[0] ||
-      !encIntent.inputProof ||
-      !encA.inputProof ||
-      !encB.inputProof
-    ) {
-      throw new Error("FHE encryption returned incomplete handles");
-    }
-
-    setStatus("payStatus", "3/5 · Sending Sealed Intent…");
-    const freshBlock = await publicClient.getBlock({ blockTag: "latest" });
-    const bidDeadline = freshBlock.timestamp + 30n;
-    const createHash = await walletClient.writeContract({
-      account: signerAccount,
-      chain: viemBscTestnet,
-      address: intents,
-      abi: SEALED_INTENTS_ABI,
-      functionName: "createSealedIntent",
-      args: [
-        cUSDT,
-        cBNB,
-        encIntent.encryptedValues[0] as Hex,
-        encIntent.encryptedValues[1] as Hex,
-        encIntent.inputProof,
-        state.commitmentHex,
-        bidDeadline,
-        freshBlock.timestamp + 3600n,
-        "",
-      ],
-      ...(state.walletKind === "temp" ? { gas: 1_300_000n } : {}),
-      gasPrice: 100_000_000n,
-    });
-    const createReceipt = await publicClient.waitForTransactionReceipt({ hash: createHash });
-    if (createReceipt.status !== "success") {
-      throw new Error("createSealedIntent transaction reverted");
-    }
-    state.intentId = Number(nextId);
-    const payoutHint = /^0x[0-9a-fA-F]{40}$/.test(cData.normalizedEmail)
-      ? (cData.normalizedEmail as Address)
-      : undefined;
-    fillClaimForm(state.intentId, state.saltHex, cData.normalizedEmail, payoutHint);
-    saveLastClaim({
-      intentId: state.intentId,
-      salt: state.saltHex,
-      email: cData.normalizedEmail,
-      payout: payoutHint,
-    });
-    addSpy(`Intent #${state.intentId} ${txLink(createHash)}`);
-
-    // 4. Two autonomous blind solvers submit pre-encrypted competing quotes immediately
-    setStatus("payStatus", "4/5 · Solvers bidding blindly…");
-
-    const bidRes = await fetch("/api/solvers/bid", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        intentId: state.intentId,
-        encQuoteA: encA.encryptedValues[0],
-        inputProofA: encA.inputProof,
-        encQuoteB: encB.encryptedValues[0],
-        inputProofB: encB.inputProof,
-      }),
-    });
-    const bidData = (await bidRes.json()) as SolversBidResponse;
-    if (!bidRes.ok || !bidData.ok) {
-      throw new Error(bidData.error || "Solver bidding failed");
-    }
-    addSpy(`Solver A ${txLink(bidData.txHashA)} · Solver B ${txLink(bidData.txHashB)}`);
-    await Promise.all([
-      publicClient.waitForTransactionReceipt({ hash: bidData.txHashA as Hex }),
-      publicClient.waitForTransactionReceipt({ hash: bidData.txHashB as Hex }),
-    ]);
-
-    // 5. Auto-settle once bidDeadline elapses
-    let settledHash = "";
-    for (let attempt = 0; attempt < 10; attempt++) {
-      setStatus("payStatus", "5/5 · Settling in FHE…");
-      const sRes = await fetch("/api/solvers/settle", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ intentId: state.intentId }),
-      });
-      const sData = (await sRes.json()) as SolversSettleResponse;
-      if (sData.ok && sData.txHash) {
-        settledHash = sData.txHash;
-        await publicClient.waitForTransactionReceipt({ hash: settledHash as Hex });
-        break;
-      }
-      if (sData.alreadySettled) break;
-      const waitSec = Math.min(sData.retryAfterSec || 3, 8);
-      setStatus("payStatus", `5/5 · Settling in ${waitSec}s…`);
-      await new Promise((r) => setTimeout(r, waitSec * 1000));
-    }
-
-    if (settledHash) addSpy(`Settled #${state.intentId} ${txLink(settledHash)}`);
-
-    const link = `${window.location.origin}/#intent=${state.intentId}&salt=${state.saltHex}&email=${encodeURIComponent(cData.normalizedEmail)}`;
+    const link = `${window.location.origin}/#intent=${out.intentId}&salt=${out.saltHex}&email=${encodeURIComponent(out.normalizedEmail)}`;
     state.claimLink = link;
 
-    setStatus("payStatus", `Paid #${state.intentId} · ${txLink(settledHash || createHash)}`);
+    setStatus("payStatus", `Paid #${out.intentId} · ${txLink(out.settledHash || out.createHash)}`);
     $("shareUrl").textContent = link;
     $("shareBox").style.display = "block";
     await inspectSpy();
     emitEmbedEvent("paid", {
-      intentId: state.intentId,
+      intentId: out.intentId,
       claimUrl: link,
-      txHash: settledHash || createHash,
-      recipient: cData.normalizedEmail,
+      txHash: out.settledHash || out.createHash,
+      recipient: out.normalizedEmail,
     });
   } catch (e) {
     setStatus("payStatus", String(e));
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+// 1-CLICK BLIND FHE SWAP TO SELF
+$("btnSwap").onclick = async () => {
+  const btn = $<HTMLButtonElement>("btnSwap");
+  btn.disabled = true;
+  try {
+    const usdtIn = state.swapDirection === "usdtToBnb";
+    const symIn = usdtIn ? "cUSDT" : "cBNB";
+    const symOut = usdtIn ? "cBNB" : "cUSDT";
+    const amountVal = parsePositiveInt("swapAmountIn", `${symIn} amount`);
+    const minVal = parsePositiveInt("swapMinOut", `${symOut} min out`);
+
+    const { cUSDT, cBNB, account } = getReady();
+    const tokenIn = usdtIn ? cUSDT : cBNB;
+    const tokenOut = usdtIn ? cBNB : cUSDT;
+
+    const out = await executeSealedIntent({
+      statusId: "swapStatus",
+      tokenIn,
+      tokenOut,
+      symIn,
+      symOut,
+      amountVal,
+      minVal,
+      recipient: account,
+      persistClaim: false,
+    });
+
+    const claimHash = await submitClaimTx({
+      intentId: BigInt(out.intentId),
+      salt: out.saltHex,
+      normalizedEmail: out.normalizedEmail,
+      payout: account,
+      statusId: "swapStatus",
+    });
+
+    let balText = "";
+    if (state.walletKind === "temp") {
+      try {
+        setStatus("swapStatus", `Decrypting ${symOut} balance…`);
+        const newBal = await revealTokenBalance(tokenOut, usdtIn ? "balCBNB" : "balCUSDT");
+        balText = ` (${newBal.toString()} ${symOut})`;
+      } catch {
+        // Claim already confirmed cleanly on-chain.
+      }
+    }
+
+    setStatus("swapStatus", `Swapped${balText} · ${txLink(claimHash)}`);
+    addSpy(`Swapped #${out.intentId} (${symIn}→${symOut}) ${txLink(claimHash)}`);
+    await inspectSpy();
+    emitEmbedEvent("swapped", {
+      intentId: out.intentId,
+      tokenIn: symIn,
+      tokenOut: symOut,
+      claimTxHash: claimHash,
+      settleTxHash: out.settledHash,
+      payout: account,
+    });
+  } catch (e) {
+    setStatus("swapStatus", String(e));
   } finally {
     btn.disabled = false;
   }
@@ -805,11 +985,7 @@ $("btnClaim").onclick = async () => {
   const btn = $<HTMLButtonElement>("btnClaim");
   btn.disabled = true;
   try {
-    const rawId = $<HTMLInputElement>("claimIntentId").value.trim();
-    if (!/^\d+$/.test(rawId) || BigInt(rawId) <= 0n) {
-      throw new Error("Enter valid Intent #");
-    }
-    const id = BigInt(rawId);
+    const id = parsePositiveInt("claimIntentId", "Intent #");
     const email = $<HTMLInputElement>("claimEmail").value.trim().toLowerCase();
     if (!email) {
       throw new Error("Enter recipient email or 0x address");
@@ -825,39 +1001,23 @@ $("btnClaim").onclick = async () => {
       throw new Error("Enter valid 0x... payout address");
     }
 
-    const { intents, cBNB, sdk, account, signerAccount, publicClient, walletClient } = getReady();
+    const { cBNB, account } = getReady();
     setStatus("claimStatus", "Preparing claim…");
 
-    // If claiming on a brand-new Temp Wallet with 0 gas, sponsor gas cleanly
-    const balWei = await publicClient.getBalance({ address: account });
-    if (balWei < 150_000_000_000_000n) {
-      setStatus("claimStatus", "Funding Temp gas…");
-      await ensureFundedWallet(false);
-    }
-
-    setStatus("claimStatus", "Claiming cBNB…");
-    const hash = await walletClient.writeContract({
-      account: signerAccount,
-      chain: viemBscTestnet,
-      address: intents,
-      abi: SEALED_INTENTS_ABI,
-      functionName: "claimWithCommitment",
-      args: [id, salt, stringToHex(email), payout],
-      ...(state.walletKind === "temp" ? { gas: 700_000n } : {}),
-      gasPrice: 100_000_000n,
+    const hash = await submitClaimTx({
+      intentId: id,
+      salt,
+      normalizedEmail: email,
+      payout,
+      statusId: "claimStatus",
     });
-    const claimReceipt = await publicClient.waitForTransactionReceipt({ hash });
-    if (claimReceipt.status !== "success") {
-      throw new Error("claimWithCommitment transaction reverted");
-    }
 
     state.intentId = Number(id);
     if (payout.toLowerCase() === account.toLowerCase()) {
       try {
         setStatus("claimStatus", "Decrypting balance…");
-        const bal = await sdk.createToken(cBNB).balanceOf(payout);
-        $("balCBNB").textContent = (bal / ONE).toString();
-        setStatus("claimStatus", `Claimed ${(bal / ONE).toString()} cBNB · ${txLink(hash)}`);
+        const bal = await revealTokenBalance(cBNB, "balCBNB");
+        setStatus("claimStatus", `Claimed ${bal.toString()} cBNB · ${txLink(hash)}`);
       } catch {
         setStatus("claimStatus", `Claimed · ${txLink(hash)}`);
       }

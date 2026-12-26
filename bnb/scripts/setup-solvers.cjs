@@ -25,7 +25,7 @@ async function main() {
   if (!fs.existsSync(deployPath)) throw new Error("Missing bnb/deployments/bscTestnet.json");
 
   const deploy = JSON.parse(fs.readFileSync(deployPath, "utf8"));
-  const { cBNB, PostsealSealedIntents } = deploy.contracts;
+  const { cUSDT, cBNB, PostsealSealedIntents } = deploy.contracts;
 
   let envRaw = fs.readFileSync(envPath, "utf8");
   const sponsorMatch = envRaw.match(/^BSC_TESTNET_PRIVATE_KEY=(.+)$/m);
@@ -55,41 +55,43 @@ async function main() {
     "function faucetMint(address to, uint64 clearAmount) returns (bytes32)",
     "function setOperator(address operator, uint48 until)",
     "function isOperator(address holder, address spender) view returns (bool)",
+    "function confidentialBalanceOf(address account) view returns (bytes32)",
   ];
   const intentsAbi = [
     "function registeredSolvers(address) view returns (bool)",
     "function registerSolver()",
   ];
 
-  const minBal = ethers.parseEther("0.0012");
-  const targetFund = ethers.parseEther("0.0015");
+  const minBal = ethers.parseEther("0.0004");
+  const targetFund = ethers.parseEther("0.0010");
   const gasOpts = { gasPrice: 100_000_000n };
 
   for (const [label, wallet] of [["SolverA", solverA], ["SolverB", solverB]]) {
     const bal = await provider.getBalance(wallet.address);
     if (bal < minBal) {
       const tx = await sponsor.sendTransaction({ to: wallet.address, value: targetFund, ...gasOpts });
-      console.log(`Funded ${label} with 0.0015 tBNB:`, tx.hash);
+      console.log(`Funded ${label} with 0.0010 tBNB:`, tx.hash);
       await tx.wait();
     } else {
       console.log(`${label} already funded:`, ethers.formatEther(bal), "tBNB");
     }
 
-    const tokenOut = new ethers.Contract(cBNB, tokenAbi, wallet);
-    const intents = new ethers.Contract(PostsealSealedIntents, intentsAbi, wallet);
+    for (const [sym, tokenAddr] of [["cUSDT", cUSDT], ["cBNB", cBNB]]) {
+      const tok = new ethers.Contract(tokenAddr, tokenAbi, wallet);
+      const mintTx = await tok.faucetMint(wallet.address, 100_000n * 1_000_000n, gasOpts);
+      console.log(`${label} faucetMint 100,000 ${sym}:`, mintTx.hash);
+      await mintTx.wait();
 
-    const mintTx = await tokenOut.faucetMint(wallet.address, 100_000n * 1_000_000n, gasOpts);
-    console.log(`${label} faucetMint 100,000 cBNB:`, mintTx.hash);
-    await mintTx.wait();
-
-    const isOp = await tokenOut.isOperator(wallet.address, PostsealSealedIntents);
-    if (!isOp) {
-      const farFuture = Math.floor(Date.now() / 1000) + 86400 * 365;
-      const opTx = await tokenOut.setOperator(PostsealSealedIntents, farFuture, gasOpts);
-      console.log(`${label} setOperator:`, opTx.hash);
-      await opTx.wait();
+      const isOp = await tok.isOperator(wallet.address, PostsealSealedIntents);
+      if (!isOp) {
+        const farFuture = Math.floor(Date.now() / 1000) + 86400 * 365;
+        const opTx = await tok.setOperator(PostsealSealedIntents, farFuture, gasOpts);
+        console.log(`${label} ${sym} setOperator:`, opTx.hash);
+        await opTx.wait();
+      }
     }
 
+    const intents = new ethers.Contract(PostsealSealedIntents, intentsAbi, wallet);
     const isReg = await intents.registeredSolvers(wallet.address);
     if (!isReg) {
       const regTx = await intents.registerSolver(gasOpts);
