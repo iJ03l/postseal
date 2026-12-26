@@ -249,17 +249,20 @@ type commitmentReq struct {
 
 // computePostsealCommitment implements spec/0.1.md §5:
 // SHA-256("postseal-email-v1" || salt(32) || uint8(len) || paddedEmail(64))
+// Accepts either an ASCII email (containing one '@') or a 0x EVM wallet address.
 func computePostsealCommitment(email string, saltHex string) (string, string, string, error) {
 	normalized := strings.ToLower(strings.TrimSpace(email))
 	if len(normalized) == 0 || len(normalized) > 64 {
-		return "", "", "", fmt.Errorf("normalized email must be 1..64 ASCII bytes")
+		return "", "", "", fmt.Errorf("recipient must be 1..64 ASCII bytes")
 	}
-	if strings.Count(normalized, "@") != 1 {
-		return "", "", "", fmt.Errorf("email must contain exactly one @")
+	_, addrErr := parseAddress20(normalized)
+	isEvmAddress := strings.HasPrefix(normalized, "0x") && addrErr == nil
+	if strings.Count(normalized, "@") != 1 && !isEvmAddress {
+		return "", "", "", fmt.Errorf("recipient must be an email or 0x wallet address")
 	}
 	for i := 0; i < len(normalized); i++ {
 		if normalized[i] > 127 {
-			return "", "", "", fmt.Errorf("email must be ASCII")
+			return "", "", "", fmt.Errorf("recipient must be ASCII")
 		}
 	}
 

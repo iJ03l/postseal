@@ -5,6 +5,7 @@ import {
   custom,
   http,
   stringToHex,
+  type Account,
   type Address,
   type EIP1193Provider,
   type Hex,
@@ -33,12 +34,14 @@ declare global {
 
 const ONE = 1_000_000n;
 const TEMP_KEY_STORAGE = "postseal_temp_bsc_key_v1";
+const LAST_CLAIM_STORAGE = "postseal_last_claim_v1";
 
 interface State {
   mode: "sealed" | "public";
   walletKind: "temp" | "metamask";
   health: HealthResponse | null;
   account: Address | null;
+  signerAccount: Account | Address | null;
   sdk: ZamaSDK | null;
   publicClient: ReturnType<typeof createPublicClient> | null;
   walletClient: ReturnType<typeof createWalletClient> | null;
@@ -56,6 +59,7 @@ const state: State = {
   walletKind: "temp",
   health: null,
   account: null,
+  signerAccount: null,
   sdk: null,
   publicClient: null,
   walletClient: null,
@@ -118,13 +122,13 @@ function getOrCreateTempKey(): Hex {
 
 function initTempWallet(): void {
   const rpcUrl = state.health?.network.rpcUrl || "https://bsc-testnet.bnbchain.org";
-  const account = privateKeyToAccount(getOrCreateTempKey());
+  const localAccount = privateKeyToAccount(getOrCreateTempKey());
   const publicClient = createPublicClient({
     chain: viemBscTestnet,
     transport: http(rpcUrl),
   });
   const walletClient = createWalletClient({
-    account,
+    account: localAccount,
     chain: viemBscTestnet,
     transport: http(rpcUrl),
   });
@@ -139,15 +143,16 @@ function initTempWallet(): void {
   });
 
   state.walletKind = "temp";
-  state.account = account.address;
+  state.account = localAccount.address;
+  state.signerAccount = localAccount;
   state.publicClient = publicClient;
   state.walletClient = walletClient;
   state.sdk = new ZamaSDK(cfg);
 
   $("btnTempWallet").classList.add("active");
   $("btnMetaMask").classList.remove("active");
-  $("tempLabel").textContent = `Temp · ${account.address.slice(0, 6)}…`;
-  $<HTMLInputElement>("payoutAddr").value = account.address;
+  $("tempLabel").textContent = `Temp · ${localAccount.address.slice(0, 6)}…`;
+  $<HTMLInputElement>("payoutAddr").value = localAccount.address;
 }
 
 async function connectMetaMask(): Promise<void> {
@@ -204,6 +209,7 @@ async function connectMetaMask(): Promise<void> {
 
   state.walletKind = "metamask";
   state.account = addr;
+  state.signerAccount = addr;
   state.publicClient = publicClient;
   state.walletClient = walletClient;
   state.sdk = new ZamaSDK(cfg);
@@ -223,6 +229,7 @@ function getReady(): {
   solverB: Address;
   sdk: ZamaSDK;
   account: Address;
+  signerAccount: Account | Address;
   publicClient: NonNullable<State["publicClient"]>;
   walletClient: NonNullable<State["walletClient"]>;
 } {
@@ -231,7 +238,7 @@ function getReady(): {
   if (!c?.PostsealSealedIntents || !c?.cUSDT || !c?.cBNB || !s?.solverA || !s?.solverB) {
     throw new Error("Contracts loading…");
   }
-  if (!state.account || !state.sdk || !state.publicClient || !state.walletClient) {
+  if (!state.account || !state.signerAccount || !state.sdk || !state.publicClient || !state.walletClient) {
     initTempWallet();
   }
   return {
@@ -242,6 +249,7 @@ function getReady(): {
     solverB: s.solverB as Address,
     sdk: state.sdk!,
     account: state.account!,
+    signerAccount: state.signerAccount!,
     publicClient: state.publicClient!,
     walletClient: state.walletClient!,
   };
@@ -260,27 +268,46 @@ async function ensureFundedWallet(mintCUSDT: boolean): Promise<void> {
   }
   if (data.gasTxHash) {
     addSpy(`Temp gas ${txLink(data.gasTxHash)}`);
-    await publicClient.waitForTransactionReceipt({ hash: data.gasTxHash as Hex });
+    const gasReceipt = await publicClient.waitForTransactionReceipt({ hash: data.gasTxHash as Hex });
+    if (gasReceipt.status !== "success") {
+      throw new Error("Gas drip transaction failed");
+    }
   }
+  let mintBlock: bigint | undefined;
   if (data.mintTxHash) {
     addSpy(`Mint 1,000 cUSDT ${txLink(data.mintTxHash)}`);
-    await publicClient.waitForTransactionReceipt({ hash: data.mintTxHash as Hex });
+    const mintReceipt = await publicClient.waitForTransactionReceipt({ hash: data.mintTxHash as Hex });
+    if (mintReceipt.status !== "success") {
+      throw new Error("cUSDT mint transaction reverted");
+    }
+    mintBlock = mintReceipt.blockNumber;
   }
   if (mintCUSDT) {
-    const handle = await publicClient.readContract({
-      address: cUSDT,
-      abi: CONFIDENTIAL_TOKEN_ABI,
-      functionName: "confidentialBalanceOf",
-      args: [account],
-    });
-    if (!handle || handle === "0x0000000000000000000000000000000000000000000000000000000000000000") {
+    const zeroHandle = "0x0000000000000000000000000000000000000000000000000000000000000000";
+    let handle: unknown = zeroHandle;
+    for (let i = 0; i < 10; i++) {
+      try {
+        handle = await publicClient.readContract({
+          address: cUSDT,
+          abi: CONFIDENTIAL_TOKEN_ABI,
+          functionName: "confidentialBalanceOf",
+          args: [account],
+          ...(mintBlock ? { blockNumber: mintBlock } : {}),
+        });
+        if (handle && handle !== zeroHandle) break;
+      } catch {
+        // Ignore transient RPC node lag while indexing mintBlock.
+      }
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    if (!handle || handle === zeroHandle) {
       throw new Error("cUSDT balance sync pending");
     }
   }
 }
 
 async function ensureOperator(tokenAddr: Address, operator: Address): Promise<void> {
-  const { account, publicClient, walletClient } = getReady();
+  const { account, signerAccount, publicClient, walletClient } = getReady();
   const ok = await publicClient.readContract({
     address: tokenAddr,
     abi: CONFIDENTIAL_TOKEN_ABI,
@@ -290,15 +317,19 @@ async function ensureOperator(tokenAddr: Address, operator: Address): Promise<vo
   if (ok) return;
   const until = Math.floor(Date.now() / 1000) + 86400 * 30;
   const hash = await walletClient.writeContract({
-    account,
+    account: signerAccount,
     chain: viemBscTestnet,
     address: tokenAddr,
     abi: CONFIDENTIAL_TOKEN_ABI,
     functionName: "setOperator",
     args: [operator, until],
+    gas: 120_000n,
     gasPrice: 100_000_000n,
   });
-  await publicClient.waitForTransactionReceipt({ hash });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") {
+    throw new Error("setOperator approval reverted");
+  }
   addSpy(`Approve ${txLink(hash)}`);
 }
 
@@ -344,19 +375,57 @@ function switchTab(tab: string): void {
   });
 }
 
+interface StoredClaim {
+  intentId: number;
+  salt: Hex;
+  email: string;
+  payout?: Address;
+}
+
+function saveLastClaim(claim: StoredClaim): void {
+  try {
+    localStorage.setItem(LAST_CLAIM_STORAGE, JSON.stringify(claim));
+  } catch {
+    // Ignore storage quota errors in restricted browsing modes.
+  }
+}
+
+function fillClaimForm(intentId: number | string, salt: string, email?: string, payout?: string): void {
+  $<HTMLInputElement>("claimIntentId").value = String(intentId);
+  $<HTMLInputElement>("claimSalt").value = salt.startsWith("0x") ? salt : `0x${salt}`;
+  if (email) $<HTMLInputElement>("claimEmail").value = email;
+  if (payout && /^0x[0-9a-fA-F]{40}$/.test(payout)) {
+    $<HTMLInputElement>("payoutAddr").value = payout;
+  }
+  const statusEl = $("claimStatus");
+  statusEl.textContent = "";
+  statusEl.style.display = "none";
+}
+
 function applyHashParams(): void {
   const raw = window.location.hash.replace(/^#/, "");
-  if (!raw) return;
-  const params = new URLSearchParams(raw);
-  const id = params.get("intent");
-  const salt = params.get("salt");
-  const email = params.get("email");
-  if (id && salt) {
-    state.intentId = Number(id);
-    $<HTMLInputElement>("claimIntentId").value = id;
-    $<HTMLInputElement>("claimSalt").value = salt.startsWith("0x") ? salt : `0x${salt}`;
-    if (email) $<HTMLInputElement>("claimEmail").value = email;
-    switchTab("claim");
+  if (raw) {
+    const params = new URLSearchParams(raw);
+    const id = params.get("intent");
+    const salt = params.get("salt");
+    const email = params.get("email") || undefined;
+    if (id && salt && /^(0x)?[0-9a-fA-F]{64}$/.test(salt)) {
+      state.intentId = Number(id) || 1;
+      fillClaimForm(id, salt, email, email);
+      switchTab("claim");
+      return;
+    }
+  }
+  try {
+    const savedRaw = localStorage.getItem(LAST_CLAIM_STORAGE);
+    if (!savedRaw) return;
+    const saved = JSON.parse(savedRaw) as Partial<StoredClaim>;
+    if (saved.intentId && saved.salt && /^(0x)?[0-9a-fA-F]{64}$/.test(saved.salt)) {
+      state.intentId = Number(saved.intentId);
+      fillClaimForm(saved.intentId, saved.salt, saved.email, saved.payout);
+    }
+  } catch {
+    // Ignore malformed persisted claim JSON.
   }
 }
 
@@ -437,15 +506,45 @@ $("btnPay").onclick = async () => {
   $("shareBox").style.display = "none";
 
   try {
-    const amountVal = BigInt($<HTMLInputElement>("amountIn").value);
-    const minVal = BigInt($<HTMLInputElement>("minAmountOut").value);
+    const rawAmount = $<HTMLInputElement>("amountIn").value.trim();
+    const rawMin = $<HTMLInputElement>("minAmountOut").value.trim();
+    if (!/^\d+$/.test(rawAmount) || BigInt(rawAmount) <= 0n) {
+      throw new Error("Enter integer cUSDT amount > 0");
+    }
+    if (!/^\d+$/.test(rawMin) || BigInt(rawMin) <= 0n) {
+      throw new Error("Enter integer min out > 0");
+    }
+    const amountVal = BigInt(rawAmount);
+    const minVal = BigInt(rawMin);
     const email = $<HTMLInputElement>("recipientEmail").value.trim();
+    if (!email) {
+      throw new Error("Enter recipient email or 0x wallet");
+    }
     state.lastAmount = amountVal.toString();
     state.lastMinOut = minVal.toString();
 
-    const { intents, cUSDT, cBNB, solverA, solverB, sdk, account, publicClient, walletClient } = getReady();
+    const { intents, cUSDT, cBNB, solverA, solverB, sdk, account, signerAccount, publicClient, walletClient } =
+      getReady();
 
-    // 1. Check gas + cUSDT on Temp Wallet (auto-sponsor if needed)
+    // 1. Validate & seal recipient commitment before spending sponsor gas
+    setStatus("payStatus", "1/5 · Sealing recipient…");
+    const cRes = await fetch("/api/commitment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const cData = (await cRes.json()) as CommitmentResponse & { error?: string };
+    if (
+      !cRes.ok ||
+      !/^0x[0-9a-fA-F]{64}$/.test(cData.saltHex || "") ||
+      !/^0x[0-9a-fA-F]{64}$/.test(cData.commitmentHex || "")
+    ) {
+      throw new Error(cData.error || "Enter valid email or 0x wallet address");
+    }
+    state.saltHex = cData.saltHex as Hex;
+    state.commitmentHex = cData.commitmentHex as Hex;
+
+    // 2. Check gas + cUSDT on Temp Wallet (auto-sponsor if needed)
     const balWei = await publicClient.getBalance({ address: account });
     const cBalHandle = await publicClient.readContract({
       address: cUSDT,
@@ -455,21 +554,11 @@ $("btnPay").onclick = async () => {
     });
     const zeroHandle = "0x0000000000000000000000000000000000000000000000000000000000000000";
     if (balWei < 200_000_000_000_000n || !cBalHandle || cBalHandle === zeroHandle) {
-      setStatus("payStatus", "1/5 · Funding Temp Wallet…");
+      setStatus("payStatus", "2/5 · Funding Temp Wallet…");
       await ensureFundedWallet(true);
     }
 
-    // 2. Salted email commitment + operator approval
-    setStatus("payStatus", "2/5 · Sealing email & FHE inputs…");
-    const cRes = await fetch("/api/commitment", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-    const cData = (await cRes.json()) as CommitmentResponse;
-    state.saltHex = cData.saltHex as Hex;
-    state.commitmentHex = cData.commitmentHex as Hex;
-
+    setStatus("payStatus", "2/5 · Approving & encrypting FHE…");
     await ensureOperator(cUSDT, intents);
 
     // 3. Encrypt intent + blind solver quotes concurrently before sending intent
@@ -501,12 +590,22 @@ $("btnPay").onclick = async () => {
         functionName: "nextIntentId",
       }) as Promise<bigint>,
     ]);
+    if (
+      encIntent.encryptedValues.length < 2 ||
+      !encA.encryptedValues[0] ||
+      !encB.encryptedValues[0] ||
+      !encIntent.inputProof ||
+      !encA.inputProof ||
+      !encB.inputProof
+    ) {
+      throw new Error("FHE encryption returned incomplete handles");
+    }
 
     setStatus("payStatus", "3/5 · Sending Sealed Intent…");
     const freshBlock = await publicClient.getBlock({ blockTag: "latest" });
     const bidDeadline = freshBlock.timestamp + 30n;
     const createHash = await walletClient.writeContract({
-      account,
+      account: signerAccount,
       chain: viemBscTestnet,
       address: intents,
       abi: SEALED_INTENTS_ABI,
@@ -522,10 +621,24 @@ $("btnPay").onclick = async () => {
         freshBlock.timestamp + 3600n,
         "",
       ],
+      ...(state.walletKind === "temp" ? { gas: 1_300_000n } : {}),
       gasPrice: 100_000_000n,
     });
-    await publicClient.waitForTransactionReceipt({ hash: createHash });
+    const createReceipt = await publicClient.waitForTransactionReceipt({ hash: createHash });
+    if (createReceipt.status !== "success") {
+      throw new Error("createSealedIntent transaction reverted");
+    }
     state.intentId = Number(nextId);
+    const payoutHint = /^0x[0-9a-fA-F]{40}$/.test(cData.normalizedEmail)
+      ? (cData.normalizedEmail as Address)
+      : undefined;
+    fillClaimForm(state.intentId, state.saltHex, cData.normalizedEmail, payoutHint);
+    saveLastClaim({
+      intentId: state.intentId,
+      salt: state.saltHex,
+      email: cData.normalizedEmail,
+      payout: payoutHint,
+    });
     addSpy(`Intent #${state.intentId} ${txLink(createHash)}`);
 
     // 4. Two autonomous blind solvers submit pre-encrypted competing quotes immediately
@@ -578,10 +691,6 @@ $("btnPay").onclick = async () => {
     const link = `${window.location.origin}/#intent=${state.intentId}&salt=${state.saltHex}&email=${encodeURIComponent(cData.normalizedEmail)}`;
     state.claimLink = link;
 
-    $<HTMLInputElement>("claimIntentId").value = String(state.intentId);
-    $<HTMLInputElement>("claimSalt").value = state.saltHex;
-    $<HTMLInputElement>("claimEmail").value = cData.normalizedEmail;
-
     setStatus("payStatus", `Paid #${state.intentId} · ${txLink(settledHash || createHash)}`);
     $("shareUrl").textContent = link;
     $("shareBox").style.display = "block";
@@ -612,12 +721,28 @@ $("btnClaim").onclick = async () => {
   const btn = $<HTMLButtonElement>("btnClaim");
   btn.disabled = true;
   try {
-    const id = BigInt($<HTMLInputElement>("claimIntentId").value);
+    const rawId = $<HTMLInputElement>("claimIntentId").value.trim();
+    if (!/^\d+$/.test(rawId) || BigInt(rawId) <= 0n) {
+      throw new Error("Enter valid Intent #");
+    }
+    const id = BigInt(rawId);
     const email = $<HTMLInputElement>("claimEmail").value.trim().toLowerCase();
-    const salt = $<HTMLInputElement>("claimSalt").value.trim() as Hex;
+    if (!email) {
+      throw new Error("Enter recipient email or 0x address");
+    }
+    const rawSalt = $<HTMLInputElement>("claimSalt").value.trim();
+    const normSalt = rawSalt && !rawSalt.startsWith("0x") ? `0x${rawSalt}` : rawSalt;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(normSalt)) {
+      throw new Error("Pay first or paste 0x... 64-hex claim salt");
+    }
+    const salt = normSalt as Hex;
     const payout = $<HTMLInputElement>("payoutAddr").value.trim() as Address;
+    if (!/^0x[0-9a-fA-F]{40}$/.test(payout)) {
+      throw new Error("Enter valid 0x... payout address");
+    }
 
-    const { intents, cBNB, sdk, account, publicClient, walletClient } = getReady();
+    const { intents, cBNB, sdk, account, signerAccount, publicClient, walletClient } = getReady();
+    setStatus("claimStatus", "Preparing claim…");
 
     // If claiming on a brand-new Temp Wallet with 0 gas, sponsor gas cleanly
     const balWei = await publicClient.getBalance({ address: account });
@@ -628,20 +753,33 @@ $("btnClaim").onclick = async () => {
 
     setStatus("claimStatus", "Claiming cBNB…");
     const hash = await walletClient.writeContract({
-      account,
+      account: signerAccount,
       chain: viemBscTestnet,
       address: intents,
       abi: SEALED_INTENTS_ABI,
       functionName: "claimWithCommitment",
       args: [id, salt, stringToHex(email), payout],
+      ...(state.walletKind === "temp" ? { gas: 700_000n } : {}),
       gasPrice: 100_000_000n,
     });
-    await publicClient.waitForTransactionReceipt({ hash });
+    const claimReceipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (claimReceipt.status !== "success") {
+      throw new Error("claimWithCommitment transaction reverted");
+    }
 
-    setStatus("claimStatus", "Decrypting balance…");
-    const bal = await sdk.createToken(cBNB).balanceOf(payout);
-    $("balCBNB").textContent = (bal / ONE).toString();
-    setStatus("claimStatus", `Claimed ${(bal / ONE).toString()} cBNB · ${txLink(hash)}`);
+    state.intentId = Number(id);
+    if (payout.toLowerCase() === account.toLowerCase()) {
+      try {
+        setStatus("claimStatus", "Decrypting balance…");
+        const bal = await sdk.createToken(cBNB).balanceOf(payout);
+        $("balCBNB").textContent = (bal / ONE).toString();
+        setStatus("claimStatus", `Claimed ${(bal / ONE).toString()} cBNB · ${txLink(hash)}`);
+      } catch {
+        setStatus("claimStatus", `Claimed · ${txLink(hash)}`);
+      }
+    } else {
+      setStatus("claimStatus", `Claimed to ${payout.slice(0, 6)}…${payout.slice(-4)} · ${txLink(hash)}`);
+    }
     addSpy(`Claimed #${id} ${txLink(hash)}`);
     await inspectSpy();
   } catch (e) {

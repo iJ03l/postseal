@@ -20,7 +20,7 @@ postseal is an SDK plus a sealed-server image for paying a Gmail or Google Works
 ### How It Works
 - **No Wallet Needed (Temp Wallet):** Visitors automatically get an ephemeral BSC Testnet wallet gas-sponsored by the Go Worker (`/api/sponsor`), or can connect MetaMask anytime.
 - **2-Click Flow (`Pay` → `Claim`):**
-  1. **Pay Privately:** Sender enters an amount (`cUSDT`), hidden minimum (`cBNB`), and recipient email. Browser encrypts inputs via `@zama-fhe/sdk`, locks `cUSDT` against a salted SHA-256 email commitment (`postseal-email-v1`), and broadcasts `createSealedIntent`.
+  1. **Pay Privately:** Sender enters an amount (`cUSDT`), hidden minimum (`cBNB`), and recipient email or `0x` wallet address. Browser encrypts inputs via `@zama-fhe/sdk`, locks `cUSDT` against a salted SHA-256 commitment (`postseal-email-v1`), and broadcasts `createSealedIntent`.
   2. **Autonomous Blind Solvers:** Two independent BSC Testnet solver bots (`Solver A` and `Solver B`) automatically submit competing FHE-encrypted quotes (`submitSealedQuote`) and execute branchless single-tx settlement (`settleIntent`) without ever seeing order size, reserve price, or losing quotes.
   3. **Claim Privately:** Recipient opens the generated claim link (`#intent=...&salt=...`), claims encrypted `cBNB`, and decrypts their balance via Zama ACL.
 - **On-Chain Chain Spy:** Real-time BSC Testnet RPC inspector displaying ciphertext `euint64` handles and 0% leaked audit status against a public intent comparison toggle.
