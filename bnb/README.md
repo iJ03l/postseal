@@ -6,15 +6,15 @@
 
 1. **Temp Wallet or MetaMask:** Visitors get a built-in ephemeral BSC Testnet wallet gas-sponsored by `/api/sponsor`, or connect MetaMask.
 2. **Pay Privately (`Pay` Tab):** Sender encrypts `amountIn` and hidden reserve `minAmountOut` (`euint64`) using `@zama-fhe/sdk` and locks `cUSDT` against a `postseal-email-v1` salted SHA-256 commitment.
-3. **Autonomous Blind Solvers:** Registered solver bots (`Solver A` and `Solver B`) automatically submit encrypted `cBNB` quotes (`submitSealedQuote`) and trigger branchless single-tx FHE settlement (`settleIntent`) without seeing order size, reserve price, or competing bids.
-4. **Claim Privately (`Claim` Tab):** Recipient opens the generated claim link, claims encrypted `cBNB`, and decrypts via Zama ACL.
+3. **Autonomous Blind Solvers:** Registered solver bots (`Solver A` and `Solver B`) automatically submit encrypted `cBNB`/`cUSDT` quotes (`submitSealedQuote`) and trigger branchless single-tx FHE settlement (`settleIntent`) without seeing order size, reserve price, or competing bids.
+4. **Zero-Wallet Gasless Claim (`Claim` Tab):** Recipient pastes *any* `0x` `payoutAddress` without connecting a wallet or holding tBNB. `/api/claim/relay` verifies the commitment preimage (and Google RS256 ID token when `GOOGLE_CLIENT_ID` is set) and relays `claimWithAttestation`, keeping email & salt off BSCScan calldata.
 
 ## Live BSC Testnet Addresses (`chainId: 97`)
 
-- `PostsealSealedIntents`: [`0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145`](https://testnet.bscscan.com/address/0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145)
-- `cUSDT` (ERC-7984): [`0x264503A4d0E8547FF81504a6588D48d63c7dca97`](https://testnet.bscscan.com/address/0x264503A4d0E8547FF81504a6588D48d63c7dca97)
-- `cBNB` (ERC-7984): [`0x296445C86F35bf6274cd19F4E260b859AAD6cFd3`](https://testnet.bscscan.com/address/0x296445C86F35bf6274cd19F4E260b859AAD6cFd3)
-- `Groth16ClaimVerifier`: [`0x2f399C7334429E6589667A26b968240389b56d16`](https://testnet.bscscan.com/address/0x2f399C7334429E6589667A26b968240389b56d16)
+- `PostsealSealedIntents`: [`0x93C99AC25f36f0b220C5F3251b1C4e85D1Bd41fA`](https://testnet.bscscan.com/address/0x93C99AC25f36f0b220C5F3251b1C4e85D1Bd41fA)
+- `cUSDT` (ERC-7984): [`0x723A6a52546b57D5823C8B2b93b19675f2a4cd6f`](https://testnet.bscscan.com/address/0x723A6a52546b57D5823C8B2b93b19675f2a4cd6f)
+- `cBNB` (ERC-7984): [`0xcAEE92aD27b30C32DA016Cb93D846A759E2A2a7E`](https://testnet.bscscan.com/address/0xcAEE92aD27b30C32DA016Cb93D846A759E2A2a7E)
+- `Groth16ClaimVerifier`: [`0x2D88E149744dDaACfFA95c27eec15a89656B80A9`](https://testnet.bscscan.com/address/0x2D88E149744dDaACfFA95c27eec15a89656B80A9)
 - `Solver A`: [`0x18AFcB853b732F610E5228d127E43668a2bbB03D`](https://testnet.bscscan.com/address/0x18AFcB853b732F610E5228d127E43668a2bbB03D)
 - `Solver B`: [`0xcB17a76e5f2b270b477EA6A513f13Bf9D506A1f1`](https://testnet.bscscan.com/address/0xcB17a76e5f2b270b477EA6A513f13Bf9D506A1f1)
 
@@ -29,10 +29,11 @@ Configured in [`contracts/ZamaBscConfig.sol`](contracts/ZamaBscConfig.sol):
 
 ```bash
 npm install --legacy-peer-deps
-npm test                           # 5/5 FHEVM tests passing
+npm test                           # 6/6 FHEVM + claimWithAttestation tests passing
 
 node scripts/setup-wallet.cjs      # Creates gitignored bnb/.env deployer; fund >= 0.01 tBNB
 npm run deploy:bsc                 # Deploys cUSDT, cBNB, Groth16ClaimVerifier, PostsealSealedIntents
-node scripts/setup-solvers.cjs     # Funds, mints cBNB, and registers Solver A & Solver B
-node scripts/e2e-bsc.cjs           # Executes full live BSC Testnet E2E via Zama relayer
+node scripts/wire-cloudflare.cjs   # Writes contract addresses into apps/sealed-intents/wrangler.jsonc
+node scripts/setup-solvers.cjs     # Funds, mints cUSDT/cBNB, and registers Solver A & Solver B
+node scripts/test-production-e2e.cjs # Executes full live production E2E with 0-tBNB gasless claim
 ```

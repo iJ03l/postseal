@@ -146,3 +146,17 @@ func signLegacyTxEIP155(
 	txHash := keccak256(raw)
 	return "0x" + hex.EncodeToString(raw), "0x" + hex.EncodeToString(txHash), nil
 }
+
+func padWord32(b []byte) []byte {
+	out := make([]byte, 32)
+	if len(b) >= 32 {
+		copy(out, b[len(b)-32:])
+	} else {
+		copy(out[32-len(b):], b)
+	}
+	return out
+}
+
+func uint64Word32(v uint64) []byte {
+	return padWord32(new(big.Int).SetUint64(v).Bytes())
+}

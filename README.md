@@ -4,7 +4,7 @@
 
 _BNB Privacy Hackathon (Zama — Confidential Onchain Finance on BSC Testnet)_
 
-[![BSC Testnet](https://img.shields.io/badge/BSC_Testnet-Chain_97-F0B90B?style=flat-square)](https://testnet.bscscan.com/address/0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145)
+[![BSC Testnet](https://img.shields.io/badge/BSC_Testnet-Chain_97-F0B90B?style=flat-square)](https://testnet.bscscan.com/address/0x93C99AC25f36f0b220C5F3251b1C4e85D1Bd41fA)
 [![Zama fhEVM](https://img.shields.io/badge/Zama-fhEVM_BSC_Testnet-00D632?style=flat-square)](https://docs.zama.org/protocol/solidity-guides/foundry/reference/chains-and-rpc#testnet-bnb_smart_chain_testnet)
 [![Live App](https://img.shields.io/badge/Live_Demo-Cloudflare_Workers-00D632?style=flat-square)](https://postseal-sealed-intents.idahorjoel.workers.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-black?style=flat-square)](LICENSE)
@@ -19,16 +19,24 @@ _BNB Privacy Hackathon (Zama — Confidential Onchain Finance on BSC Testnet)_
 | Reserve price (`minAmountOut` `cBNB`) | **Encrypted (`euint64` handle)** — never exposed to solvers | Sender only (computed homomorphically) |
 | Competing bids (`Solver A`, `Solver B`) | **Encrypted (`euint64` handles)** — losing bids never decrypt | Bidding solver (`FHE.allow`); contract settles winner via `FHE.gt` / `FHE.select` |
 | Winning payout (`settledAmountOut`) | **Encrypted ERC-7984 balance** (`cBNB`) | Recipient `payoutAddress` via Zama KMS EIP-712 re-encryption |
-| Recipient (`email` or `0x` wallet) | **Salted SHA-256 commitment** (`postseal-email-v1`) | Private off-chain claim link (`#intent=...&salt=...`); revealed only upon `claimWithCommitment` |
+| Recipient (`email` or `0x` wallet) | **Salted SHA-256 commitment** (`postseal-email-v1`) | Private off-chain claim link (`#intent=...&salt=...`); email & salt never hit BSCScan calldata on `claimWithAttestation` |
 
 ### How It Works
-- **Zero-Wallet Onboarding (Temp Wallet):** Visitors automatically receive an ephemeral BSC Testnet wallet gas-sponsored by the Go WASM Worker (`/api/sponsor`), or can connect MetaMask anytime.
+- **Zero-Wallet Onboarding & Zero-Wallet Claim:** Visitors can send from an auto-sponsored Temp Wallet or MetaMask. Recipients need **no wallet connection and no tBNB** — they can paste *any* `0x` destination address (or use the auto-generated Temp Wallet) and claim gaslessly.
 - **3-Tab Cash App Flow (`Pay` | `Swap` | `Claim`):**
   1. **Pay Privately:** Enter `cUSDT` amount, hidden `Min Out (cBNB)`, and recipient email or `0x` address. Browser encrypts handles via `@zama-fhe/sdk`, signs `setOperator` + `createSealedIntent`, and locks `cUSDT` against a salted SHA-256 commitment.
-  2. **1-Click Bidirectional Swap (`cUSDT ↔ cBNB`):** Enter input amount and hidden reserve (`Min Out`), flip pair direction (`Flip ⇅`), and click **Swap Privately** — runs the full blind solver auction + FHE settlement + auto-claim straight back to your wallet in one click.
-  3. **Autonomous Blind Solvers:** Two independent BSC Testnet solver bots (`Solver A` and `Solver B`) submit FHE-encrypted quotes (`submitSealedQuote`) and settle branchlessly (`settleIntent`) using balanced gas across solvers without seeing size, reserve, or losing quotes.
-  4. **Claim Privately:** Open any Pay claim link (to any claimer's Temp Wallet or any `0x` payout address), claim encrypted `cBNB`, and decrypt balance cleanly.
+  2. **1-Click Bidirectional Swap (`cUSDT ↔ cBNB`):** Enter input amount and hidden reserve (`Min Out`), flip pair direction (`Flip ⇅`), and click **Swap Privately** — runs the full blind solver auction + FHE settlement + claim straight back to your wallet in one click.
+  3. **Autonomous Blind Solvers:** Two independent BSC Testnet solver bots (`Solver A` and `Solver B`) submit FHE-encrypted quotes (`submitSealedQuote`) and settle branchlessly (`settleIntent`) without seeing size, reserve, or losing quotes.
+  4. **Gasless Attested Claim (`claimWithAttestation` + Optional Google RS256 OAuth):** Open a claim link, paste *any* `0x` `payoutAddress` (no MetaMask needed), and click Claim. The Free Cloudflare Go WASM Worker verifies the `postseal-email-v1` commitment preimage (and Google RS256 ID token + JWKS when `GOOGLE_CLIENT_ID` is configured, never logging/storing email or JWT), signs an EIP-191 attestation bound to `(chainId, escrow, intentId, payoutAddress, deadline)`, and sponsors `claimWithAttestation` so email & salt never touch BSCScan calldata.
 - **On-Chain Chain Spy:** Real-time BSC Testnet RPC inspector displaying ciphertext `euint64` handles and 0% leaked audit status against a public intent comparison toggle.
+
+### Enable Google Sign-In Gating on the Worker (Optional)
+
+Gasless walletless claim works out of the box immediately; to require recipient Google OAuth login (`RS256` JWKS verification bound to `sha256("postseal-bsc-nonce-v1:97:<escrow>:<intentId>:<payout>")`), set a Google Web OAuth Client ID secret on the Worker:
+
+```bash
+npx wrangler secret put GOOGLE_CLIENT_ID --cwd apps/sealed-intents
+```
 
 ### Embeddable Checkout Widget (`?embed=1` & `/embed.js`)
 
@@ -49,39 +57,37 @@ Or mount programmatically via `PostsealEmbed.mount("#postseal-pay", { to, amount
 
 ### Live BSC Testnet Deployment (`chainId: 97`)
 - **Cloudflare App:** [https://postseal-sealed-intents.idahorjoel.workers.dev](https://postseal-sealed-intents.idahorjoel.workers.dev)
-- **Go Cloudflare Worker (`apps/sealed-intents/backend/`):** WebAssembly (`syumai/workers`) with pure-Go EIP-155 tx signing (`evmtx.go`), serving `/api/health`, `/api/commitment`, `/api/sponsor`, `/api/solvers/bid`, `/api/solvers/settle`, and `/api/spy/inspect`.
+- **Go Cloudflare Worker (`apps/sealed-intents/backend/`):** WebAssembly (`syumai/workers`) with pure-Go EIP-155 tx signing (`evmtx.go`) & Google RS256 JWKS attestation (`auth.go`), serving `/api/health`, `/api/commitment`, `/api/sponsor`, `/api/solvers/bid`, `/api/solvers/settle`, `/api/claim/relay`, and `/api/spy/inspect`.
 - **TypeScript Frontend (`apps/sealed-intents/src/`):** Cash App Design System UI (`Satoshi` font, moving cloud sky, Jewel logo, icon-letter hero, Obsidian Chain Spy card, `?embed=1` widget mode) with `@zama-fhe/sdk` + `viem`.
 
 | Contract / Role | BSC Testnet Address |
 | --- | --- |
-| `PostsealSealedIntents` | [`0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145`](https://testnet.bscscan.com/address/0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145) |
-| `cUSDT` (ERC-7984) | [`0x264503A4d0E8547FF81504a6588D48d63c7dca97`](https://testnet.bscscan.com/address/0x264503A4d0E8547FF81504a6588D48d63c7dca97) |
-| `cBNB` (ERC-7984) | [`0x296445C86F35bf6274cd19F4E260b859AAD6cFd3`](https://testnet.bscscan.com/address/0x296445C86F35bf6274cd19F4E260b859AAD6cFd3) |
-| `Groth16ClaimVerifier` | [`0x2f399C7334429E6589667A26b968240389b56d16`](https://testnet.bscscan.com/address/0x2f399C7334429E6589667A26b968240389b56d16) |
+| `PostsealSealedIntents` | [`0x93C99AC25f36f0b220C5F3251b1C4e85D1Bd41fA`](https://testnet.bscscan.com/address/0x93C99AC25f36f0b220C5F3251b1C4e85D1Bd41fA) |
+| `cUSDT` (ERC-7984) | [`0x723A6a52546b57D5823C8B2b93b19675f2a4cd6f`](https://testnet.bscscan.com/address/0x723A6a52546b57D5823C8B2b93b19675f2a4cd6f) |
+| `cBNB` (ERC-7984) | [`0xcAEE92aD27b30C32DA016Cb93D846A759E2A2a7E`](https://testnet.bscscan.com/address/0xcAEE92aD27b30C32DA016Cb93D846A759E2A2a7E) |
+| `Groth16ClaimVerifier` | [`0x2D88E149744dDaACfFA95c27eec15a89656B80A9`](https://testnet.bscscan.com/address/0x2D88E149744dDaACfFA95c27eec15a89656B80A9) |
 | Autonomous `Solver A` | [`0x18AFcB853b732F610E5228d127E43668a2bbB03D`](https://testnet.bscscan.com/address/0x18AFcB853b732F610E5228d127E43668a2bbB03D) |
 | Autonomous `Solver B` | [`0xcB17a76e5f2b270b477EA6A513f13Bf9D506A1f1`](https://testnet.bscscan.com/address/0xcB17a76e5f2b270b477EA6A513f13Bf9D506A1f1) |
 
-**Verified On-Chain BSC Testnet Transactions ([`bscTestnet-e2e.json`](bnb/deployments/bscTestnet-e2e.json)):**
-- `createSealedIntent (#1)`: [0x7468f51d…](https://testnet.bscscan.com/tx/0x7468f51d5efd3933f8e0c223e8c9e5c670e7369ccfabde513c71dff268751e9b)
-- `submitSealedQuote`: [0x7713628d…](https://testnet.bscscan.com/tx/0x7713628d7bd6b044287d4f2215705c4e6515bde9c87598597e6ee41f007af8fb)
-- `settleIntent`: [0x79fb3e1a…](https://testnet.bscscan.com/tx/0x79fb3e1ac8564f91c1d2f2a3fbbd8e03b1026f79e3e816328aea717ad6ba5227)
-- `claimWithCommitment`: [0x18aee7c7…](https://testnet.bscscan.com/tx/0x18aee7c7c6cd6f0bd71d71a46733e93fd3b263ccb22db63e50fce3addef701c7)
-
 ```bash
-# 1. Run Zama fhEVM encrypted smart contract tests (5/5 passing)
+# 1. Run Zama fhEVM encrypted smart contract tests (6/6 passing)
 npm install --prefix bnb --legacy-peer-deps
 npm test --prefix bnb
 
-# 2. Deploy, set up autonomous solvers & run live E2E on BSC Testnet (Node 22+)
+# 2. Deploy, wire addresses & set up autonomous solvers on BSC Testnet (Node 22+)
 node bnb/scripts/setup-wallet.cjs
 npm run deploy:bsc --prefix bnb
+node bnb/scripts/wire-cloudflare.cjs
 node bnb/scripts/setup-solvers.cjs
-node bnb/scripts/e2e-bsc.cjs
 
-# 3. Build & deploy TypeScript frontend + Go backend on Free Cloudflare Workers
+# 3. Build, test Go backend, and deploy to Free Cloudflare Workers
+go test -v evmtx.go evmtx_test.go auth.go auth_test.go # in apps/sealed-intents/backend
 npm install --prefix apps/sealed-intents
 npm run build:all --prefix apps/sealed-intents
 npm run deploy --prefix apps/sealed-intents
+
+# 4. Run live production E2E verification (0-tBNB gasless claim)
+node bnb/scripts/test-production-e2e.cjs
 ```
 
 See [`bnb/README.md`](bnb/README.md) for Zama BSC Testnet Protocol Registry addresses.

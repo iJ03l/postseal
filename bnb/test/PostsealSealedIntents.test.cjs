@@ -55,7 +55,7 @@ describe("PostsealSealedIntents (Zama fhEVM + Blind Solver Auction + Postseal Cl
     await verifier.waitForDeployment();
 
     const SealedIntents = await ethers.getContractFactory("PostsealSealedIntents");
-    sealedIntents = await SealedIntents.deploy(await verifier.getAddress());
+    sealedIntents = await SealedIntents.deploy(await verifier.getAddress(), deployer.address);
     await sealedIntents.waitForDeployment();
 
     const intentsAddr = await sealedIntents.getAddress();
@@ -376,5 +376,87 @@ describe("PostsealSealedIntents (Zama fhEVM + Blind Solver Auction + Postseal Cl
     expect(await decryptBalance(cUSDT, solverA)).to.equal(0n);
     expect(await decryptBalance(cBNB, solverA)).to.equal(1000n * ONE);
     expect(await decryptBalance(cUSDT, sender)).to.equal(1000n * ONE);
+  });
+
+  it("executes gasless claimWithAttestation to any payoutAddress and rejects forged or tampered signatures", async function () {
+    const intentsAddr = await sealedIntents.getAddress();
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    const salt = ethers.hexlify(crypto.randomBytes(32));
+    const commitment = computePostsealCommitment(salt, "bob@gmail.com");
+
+    const encIntent = await fhevm
+      .createEncryptedInput(intentsAddr, sender.address)
+      .add64(200n * ONE)
+      .add64(190n * ONE)
+      .encrypt();
+
+    await (
+      await sealedIntents
+        .connect(sender)
+        .createSealedIntent(
+          await cUSDT.getAddress(),
+          await cBNB.getAddress(),
+          encIntent.handles[0],
+          encIntent.handles[1],
+          encIntent.inputProof,
+          commitment,
+          now + 60,
+          now + 3600,
+          ""
+        )
+    ).wait();
+
+    const encQuoteB = await fhevm
+      .createEncryptedInput(intentsAddr, solverB.address)
+      .add64(205n * ONE)
+      .encrypt();
+    await (
+      await sealedIntents
+        .connect(solverB)
+        .submitSealedQuote(1, encQuoteB.handles[0], encQuoteB.inputProof)
+    ).wait();
+
+    await ethers.provider.send("evm_increaseTime", [65]);
+    await ethers.provider.send("evm_mine", []);
+    await (await sealedIntents.settleIntent(1)).wait();
+
+    const chainId = (await ethers.provider.getNetwork()).chainId;
+    const typeHash = await sealedIntents.ATTEST_TYPEHASH();
+    const deadline = now + 1000;
+
+    const signAttestation = async (signer, payoutAddr, dl) => {
+      const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
+        ["bytes32", "uint256", "address", "uint256", "bytes32", "address", "uint64"],
+        [typeHash, chainId, intentsAddr, 1n, commitment, payoutAddr, dl]
+      );
+      return await signer.signMessage(ethers.getBytes(ethers.keccak256(encoded)));
+    };
+
+    // Wrong signer rejected
+    const forgedSig = await signAttestation(attacker, recipient.address, deadline);
+    await expect(
+      sealedIntents.connect(attacker).claimWithAttestation(1, recipient.address, deadline, forgedSig)
+    ).to.be.revertedWithCustomError(sealedIntents, "InvalidClaimProof");
+
+    // Valid attester signature rejected if payoutAddress is swapped
+    const validSig = await signAttestation(deployer, recipient.address, deadline);
+    await expect(
+      sealedIntents.connect(attacker).claimWithAttestation(1, attacker.address, deadline, validSig)
+    ).to.be.revertedWithCustomError(sealedIntents, "InvalidClaimProof");
+
+    // Expired deadline rejected
+    const expiredSig = await signAttestation(deployer, recipient.address, now + 10);
+    await expect(
+      sealedIntents.connect(attacker).claimWithAttestation(1, recipient.address, now + 10, expiredSig)
+    ).to.be.revertedWithCustomError(sealedIntents, "ClaimExpired");
+
+    // Relayer executes gaslessly straight to recipient.address without recipient signing anything
+    await (
+      await sealedIntents
+        .connect(solverA)
+        .claimWithAttestation(1, recipient.address, deadline, validSig)
+    ).wait();
+
+    expect(await decryptBalance(cBNB, recipient)).to.equal(205n * ONE);
   });
 });

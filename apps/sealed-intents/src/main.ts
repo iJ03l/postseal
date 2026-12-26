@@ -18,6 +18,7 @@ import { createConfig } from "@zama-fhe/sdk/viem";
 import { web } from "@zama-fhe/sdk/web";
 import { CONFIDENTIAL_TOKEN_ABI, SEALED_INTENTS_ABI } from "./abi";
 import type {
+  ClaimRelayResponse,
   CommitmentResponse,
   HealthResponse,
   SolversBidResponse,
@@ -26,9 +27,27 @@ import type {
   SpyInspectResponse,
 } from "./types";
 
+interface GoogleCredentialResponse {
+  credential?: string;
+}
+
 declare global {
   interface Window {
     ethereum?: EIP1193Provider;
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (cfg: {
+            client_id: string;
+            nonce?: string;
+            callback: (resp: GoogleCredentialResponse) => void;
+            ux_mode?: "popup" | "redirect";
+          }) => void;
+          prompt: (cb?: (n: { isNotDisplayed?: () => boolean; isSkippedMoment?: () => boolean }) => void) => void;
+          renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+        };
+      };
+    };
   }
 }
 
@@ -427,6 +446,7 @@ function fillClaimForm(intentId: number | string, salt: string, email?: string, 
   const statusEl = $("claimStatus");
   statusEl.textContent = "";
   statusEl.style.display = "none";
+  void syncClaimUI();
 }
 
 function applyHashParams(): void {
@@ -560,6 +580,148 @@ async function submitClaimTx(params: {
     throw new Error("claimWithCommitment transaction reverted");
   }
   return hash;
+}
+
+async function computeClaimNonce(chainId: number, escrowAddr: string, intentId: bigint, payoutAddr: string): Promise<string> {
+  const msg = `postseal-bsc-nonce-v1:${chainId}:${escrowAddr.trim().toLowerCase()}:${intentId.toString()}:${payoutAddr.trim().toLowerCase()}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(msg));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+let googleGsiPromise: Promise<void> | null = null;
+function loadGoogleGsiScript(): Promise<void> {
+  if (window.google?.accounts?.id) return Promise.resolve();
+  if (googleGsiPromise) return googleGsiPromise;
+  googleGsiPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Failed to load Google Sign-In"));
+    document.head.appendChild(script);
+  });
+  return googleGsiPromise;
+}
+
+async function relayGaslessClaim(params: {
+  intentId: bigint;
+  salt: Hex;
+  payout: Address;
+  email?: string;
+  idToken?: string;
+}): Promise<void> {
+  setStatus("claimStatus", "Relaying gasless payout…");
+  const res = await fetch("/api/claim/relay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      intentId: Number(params.intentId),
+      saltHex: params.salt,
+      payoutAddress: params.payout,
+      email: params.email || "",
+      idToken: params.idToken || "",
+    }),
+  });
+  const data = (await res.json()) as ClaimRelayResponse;
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || "Gasless claim relay failed");
+  }
+
+  const hash = data.txHash as Hex;
+  if (state.publicClient) {
+    setStatus("claimStatus", "Confirming gasless delivery…");
+    const rec = await state.publicClient.waitForTransactionReceipt({ hash });
+    if (rec.status !== "success") {
+      throw new Error("claimWithAttestation transaction reverted");
+    }
+  }
+
+  state.intentId = Number(params.intentId);
+  const cBNB = state.health?.contracts.cBNB as Address | undefined;
+  if (cBNB && state.account && params.payout.toLowerCase() === state.account.toLowerCase()) {
+    try {
+      setStatus("claimStatus", "Decrypting balance…");
+      const bal = await revealTokenBalance(cBNB, "balCBNB");
+      setStatus("claimStatus", `Claimed ${bal.toString()} cBNB (0 gas) · ${txLink(hash)}`);
+    } catch {
+      setStatus("claimStatus", `Claimed (0 gas) · ${txLink(hash)}`);
+    }
+  } else {
+    setStatus("claimStatus", `Delivered to ${params.payout.slice(0, 6)}…${params.payout.slice(-4)} (0 gas) · ${txLink(hash)}`);
+  }
+  addSpy(`Gasless Claim #${params.intentId} → ${params.payout.slice(0, 6)}…${params.payout.slice(-4)} ${txLink(hash)}`);
+  await inspectSpy();
+  emitEmbedEvent("claimed", {
+    intentId: Number(params.intentId),
+    txHash: hash,
+    payout: params.payout,
+    authMode: data.authMode,
+  });
+}
+
+async function syncClaimUI(): Promise<void> {
+  const clientId = state.health?.auth?.googleClientId || "";
+  const escrow = state.health?.contracts.PostsealSealedIntents || "";
+  const chainId = state.health?.network.chainId || 97;
+  const email = $<HTMLInputElement>("claimEmail").value.trim().toLowerCase();
+  const isEmailClaim = Boolean(clientId) && !email.startsWith("0x");
+  const btn = $<HTMLButtonElement>("btnClaim");
+  const wrap = $("googleBtnWrap");
+
+  btn.textContent = isEmailClaim ? "Sign in with Google & Claim" : "Claim Privately (Gasless)";
+  if (!isEmailClaim) {
+    wrap.style.display = "none";
+    wrap.innerHTML = "";
+    return;
+  }
+
+  const rawId = $<HTMLInputElement>("claimIntentId").value.trim();
+  const rawSalt = $<HTMLInputElement>("claimSalt").value.trim();
+  const normSalt = rawSalt && !rawSalt.startsWith("0x") ? `0x${rawSalt}` : rawSalt;
+  const payout = $<HTMLInputElement>("payoutAddr").value.trim();
+  if (!/^\d+$/.test(rawId) || BigInt(rawId) <= 0n || !/^0x[0-9a-fA-F]{64}$/.test(normSalt) || !/^0x[0-9a-fA-F]{40}$/.test(payout) || !escrow) {
+    wrap.style.display = "none";
+    return;
+  }
+
+  try {
+    await loadGoogleGsiScript();
+    const intentId = BigInt(rawId);
+    const nonce = await computeClaimNonce(chainId, escrow, intentId, payout);
+    window.google?.accounts?.id?.initialize({
+      client_id: clientId,
+      nonce,
+      ux_mode: "popup",
+      callback: async (resp: GoogleCredentialResponse) => {
+        if (!resp.credential) return;
+        btn.disabled = true;
+        try {
+          await relayGaslessClaim({
+            intentId,
+            salt: normSalt as Hex,
+            payout: payout as Address,
+            email,
+            idToken: resp.credential,
+          });
+        } catch (err) {
+          setStatus("claimStatus", String(err));
+        } finally {
+          btn.disabled = false;
+        }
+      },
+    });
+    wrap.style.display = "flex";
+    wrap.innerHTML = "";
+    window.google?.accounts?.id?.renderButton(wrap, {
+      theme: "outline",
+      size: "large",
+      shape: "pill",
+      text: "continue_with",
+    });
+  } catch {
+    wrap.style.display = "none";
+  }
 }
 
 async function executeSealedIntent(params: {
@@ -754,6 +916,10 @@ async function boot(): Promise<void> {
   initTempWallet();
   initEmbedMode();
   applyHashParams();
+  for (const id of ["claimIntentId", "claimEmail", "claimSalt", "payoutAddr"]) {
+    $<HTMLInputElement>(id).addEventListener("input", () => void syncClaimUI());
+  }
+  await syncClaimUI();
   renderAudit();
   await inspectSpy();
   emitEmbedEvent("ready", {
@@ -978,18 +1144,16 @@ $("btnCopyLink").onclick = async () => {
 $("btnOpenClaim").onclick = () => {
   if (state.claimLink) window.location.hash = new URL(state.claimLink).hash;
   switchTab("claim");
+  void syncClaimUI();
 };
 
-// 1-CLICK CLAIM & DECRYPT
+// ZERO-WALLET GASLESS CLAIM (PREIMAGE OR GOOGLE OAUTH + ATTESTED RELAY)
 $("btnClaim").onclick = async () => {
   const btn = $<HTMLButtonElement>("btnClaim");
   btn.disabled = true;
   try {
     const id = parsePositiveInt("claimIntentId", "Intent #");
     const email = $<HTMLInputElement>("claimEmail").value.trim().toLowerCase();
-    if (!email) {
-      throw new Error("Enter recipient email or 0x address");
-    }
     const rawSalt = $<HTMLInputElement>("claimSalt").value.trim();
     const normSalt = rawSalt && !rawSalt.startsWith("0x") ? `0x${rawSalt}` : rawSalt;
     if (!/^0x[0-9a-fA-F]{64}$/.test(normSalt)) {
@@ -1001,32 +1165,24 @@ $("btnClaim").onclick = async () => {
       throw new Error("Enter valid 0x... payout address");
     }
 
-    const { cBNB, account } = getReady();
-    setStatus("claimStatus", "Preparing claim…");
+    const googleClientId = state.health?.auth?.googleClientId || "";
+    const needsGoogle = Boolean(googleClientId) && !email.startsWith("0x");
+    if (needsGoogle) {
+      await syncClaimUI();
+      setStatus("claimStatus", "Sign in with Google below to unlock payout…");
+      window.google?.accounts?.id?.prompt();
+      return;
+    }
 
-    const hash = await submitClaimTx({
+    if (!email) {
+      throw new Error("Enter recipient email or 0x address");
+    }
+    await relayGaslessClaim({
       intentId: id,
       salt,
-      normalizedEmail: email,
       payout,
-      statusId: "claimStatus",
+      email,
     });
-
-    state.intentId = Number(id);
-    if (payout.toLowerCase() === account.toLowerCase()) {
-      try {
-        setStatus("claimStatus", "Decrypting balance…");
-        const bal = await revealTokenBalance(cBNB, "balCBNB");
-        setStatus("claimStatus", `Claimed ${bal.toString()} cBNB · ${txLink(hash)}`);
-      } catch {
-        setStatus("claimStatus", `Claimed · ${txLink(hash)}`);
-      }
-    } else {
-      setStatus("claimStatus", `Claimed to ${payout.slice(0, 6)}…${payout.slice(-4)} · ${txLink(hash)}`);
-    }
-    addSpy(`Claimed #${id} ${txLink(hash)}`);
-    await inspectSpy();
-    emitEmbedEvent("claimed", { intentId: Number(id), txHash: hash, payout });
   } catch (e) {
     setStatus("claimStatus", String(e));
   } finally {

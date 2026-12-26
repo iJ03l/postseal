@@ -50,7 +50,7 @@ async function main() {
   console.log(`Groth16ClaimVerifier:    ${verifierAddr} (gas=${r3.gasUsed})`);
 
   const SealedIntents = await ethers.getContractFactory("PostsealSealedIntents");
-  const sealedIntents = await SealedIntents.deploy(verifierAddr);
+  const sealedIntents = await SealedIntents.deploy(verifierAddr, deployer.address);
   const r4 = await sealedIntents.deploymentTransaction().wait();
   const sealedIntentsAddr = await sealedIntents.getAddress();
   console.log(`PostsealSealedIntents:   ${sealedIntentsAddr} (gas=${r4.gasUsed})`);
@@ -61,6 +61,7 @@ async function main() {
     chainId,
     deployedAt: new Date().toISOString(),
     deployer: deployer.address,
+    trustedAttester: deployer.address,
     contracts: {
       cUSDT: cUSDTAddr,
       cBNB: cBNBAddr,
@@ -68,12 +69,6 @@ async function main() {
       PostsealSealedIntents: sealedIntentsAddr,
     },
     zamaProtocol: chainId === 97 ? ZAMA_BSC_TESTNET : { chainId, mode: "local-fhevm-mock" },
-    nearConfidentialIntents: {
-      oneClickBaseUrl: process.env.ONE_CLICK_BASE_URL || "https://1click.chaindefuser.com",
-      depositType: "CONFIDENTIAL_INTENTS",
-      recipientType: "CONFIDENTIAL_INTENTS",
-      specVersion: "0.1",
-    },
   };
 
   const outDir = path.join(__dirname, "..", "deployments");

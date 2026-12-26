@@ -25,6 +25,19 @@ export interface HealthResponse {
     solverA: string;
     solverB: string;
   };
+  auth?: {
+    googleClientId: string;
+    gaslessRelayReady: boolean;
+  };
+}
+
+export interface ClaimRelayResponse {
+  ok: boolean;
+  intentId: number;
+  payoutAddress: string;
+  txHash: string;
+  authMode: 'google-oauth' | 'commitment-preimage';
+  error?: string;
 }
 
 export interface CommitmentResponse {

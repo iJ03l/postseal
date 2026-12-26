@@ -1,13 +1,14 @@
 {
   "network": "bscTestnet",
   "chainId": 97,
-  "deployedAt": "2026-12-26T14:44:25.872Z",
+  "deployedAt": "2026-12-26T17:03:25.960Z",
   "deployer": "0x0709cED42b0A2D3AaeE0F0F16ed92DbE706e7701",
+  "trustedAttester": "0x0709cED42b0A2D3AaeE0F0F16ed92DbE706e7701",
   "contracts": {
-    "cUSDT": "0x264503A4d0E8547FF81504a6588D48d63c7dca97",
-    "cBNB": "0x296445C86F35bf6274cd19F4E260b859AAD6cFd3",
-    "Groth16ClaimVerifier": "0x2f399C7334429E6589667A26b968240389b56d16",
-    "PostsealSealedIntents": "0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145"
+    "cUSDT": "0x723A6a52546b57D5823C8B2b93b19675f2a4cd6f",
+    "cBNB": "0xcAEE92aD27b30C32DA016Cb93D846A759E2A2a7E",
+    "Groth16ClaimVerifier": "0x2D88E149744dDaACfFA95c27eec15a89656B80A9",
+    "PostsealSealedIntents": "0x93C99AC25f36f0b220C5F3251b1C4e85D1Bd41fA"
   },
   "zamaProtocol": {
     "chainId": 97,
@@ -18,12 +19,6 @@
     "InputVerifierAddress": "0xDd378841F0125656b97818d9d371e1027Df4c424",
     "OfficialCUSDCMock": "0xbD875FBC6048461f703691793049Da082CeF9e78",
     "WrapperRegistry": "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43"
-  },
-  "nearConfidentialIntents": {
-    "oneClickBaseUrl": "https://1click.chaindefuser.com",
-    "depositType": "CONFIDENTIAL_INTENTS",
-    "recipientType": "CONFIDENTIAL_INTENTS",
-    "specVersion": "0.1"
   },
   "solvers": {
     "solverA": "0x18AFcB853b732F610E5228d127E43668a2bbB03D",

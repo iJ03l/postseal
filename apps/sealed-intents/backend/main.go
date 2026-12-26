@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall/js"
+	"time"
 
 	"github.com/syumai/workers"
 	"github.com/syumai/workers/cloudflare"
@@ -121,18 +122,39 @@ func rpcBroadcast(rpcURL, rawHex string) (string, error) {
 	return strings.Trim(string(res), "\""), nil
 }
 
-func padWord32(b []byte) []byte {
-	out := make([]byte, 32)
-	if len(b) >= 32 {
-		copy(out, b[len(b)-32:])
-	} else {
-		copy(out[32-len(b):], b)
+func fetchGoogleJWKS(ctx context.Context) ([]byte, error) {
+	cli := fetch.NewClient()
+	req, err := fetch.NewRequest(ctx, http.MethodGet, googleJWKSURL, nil)
+	if err != nil {
+		return nil, err
 	}
-	return out
+	resp, err := cli.Do(req, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("google JWKS HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(resp.Body)
 }
 
-func uint64Word32(v uint64) []byte {
-	return padWord32(new(big.Int).SetUint64(v).Bytes())
+func fetchLatestTimestamp(rpcURL string) (uint64, bool) {
+	blkRaw, err := rpcCall(rpcURL, "eth_getBlockByNumber", []any{"latest", false})
+	if err != nil {
+		return 0, false
+	}
+	var blk struct {
+		Timestamp string `json:"timestamp"`
+	}
+	if json.Unmarshal(blkRaw, &blk) != nil || !strings.HasPrefix(blk.Timestamp, "0x") {
+		return 0, false
+	}
+	ts, parseErr := strconv.ParseUint(blk.Timestamp[2:], 16, 64)
+	if parseErr != nil {
+		return 0, false
+	}
+	return ts, true
 }
 
 func encodeFaucetMint(toAddr string, clearAmount uint64) ([]byte, error) {
@@ -238,6 +260,10 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 			"solversReady": solversReady,
 			"solverA":      envOr("SOLVER_A_ADDRESS", ""),
 			"solverB":      envOr("SOLVER_B_ADDRESS", ""),
+		},
+		"auth": map[string]any{
+			"googleClientId":    envOr("GOOGLE_CLIENT_ID", ""),
+			"gaslessRelayReady": sponsorReady,
 		},
 	})
 }
@@ -764,6 +790,160 @@ func handleSpyInspect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+type claimRelayReq struct {
+	IntentID      uint64 `json:"intentId"`
+	SaltHex       string `json:"saltHex"`
+	PayoutAddress string `json:"payoutAddress"`
+	Email         string `json:"email,omitempty"`
+	IDToken       string `json:"idToken,omitempty"`
+}
+
+func handleClaimRelay(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		writeJSON(w, http.StatusNoContent, nil)
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+
+	var req claimRelayReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+		return
+	}
+	if req.IntentID == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "intentId must be > 0"})
+		return
+	}
+	payoutBytes, err := parseAddress20(req.PayoutAddress)
+	if err != nil || bytes.Equal(payoutBytes, make([]byte, 20)) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid non-zero payoutAddress required"})
+		return
+	}
+	payoutAddr := strings.TrimSpace(req.PayoutAddress)
+
+	sponsorKey := envOr("SPONSOR_PRIVATE_KEY", "")
+	attesterKey := envOr("ATTESTER_PRIVATE_KEY", sponsorKey)
+	intentsAddr := envOr("CONTRACT_SEALED_INTENTS", "")
+	if sponsorKey == "" || attesterKey == "" || intentsAddr == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "gasless claim relayer not configured"})
+		return
+	}
+
+	rpcURL := envOr("BSC_TESTNET_RPC_URL", defaultBscRPC)
+	meta, err := fetchIntentMetaOnChain(rpcURL, intentsAddr, req.IntentID)
+	if err != nil || meta == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "intent not found"})
+		return
+	}
+	status, _ := meta["status"].(string)
+	if status != "Settled" {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok":     false,
+			"status": status,
+			"error":  fmt.Sprintf("intent status is %s (must be Settled before claiming)", status),
+		})
+		return
+	}
+	onChainCommit, _ := meta["recipientCommitment"].(string)
+
+	googleClientID := envOr("GOOGLE_CLIENT_ID", "")
+	idToken := strings.TrimSpace(req.IDToken)
+	var identity, authMode string
+	if idToken != "" {
+		if googleClientID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Google OAuth is not enabled on this Worker"})
+			return
+		}
+		nonce := expectedClaimNonce(bscChainID, intentsAddr, req.IntentID, payoutAddr)
+		verifiedEmail, vErr := verifyGoogleIDToken(r.Context(), idToken, googleClientID, nonce, time.Now().Unix(), fetchGoogleJWKS)
+		if vErr != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": vErr.Error()})
+			return
+		}
+		identity = verifiedEmail
+		authMode = "google-oauth"
+	} else {
+		identity = strings.ToLower(strings.TrimSpace(req.Email))
+		if googleClientID != "" && !strings.HasPrefix(identity, "0x") {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Google sign-in required to claim email-sealed intents"})
+			return
+		}
+		authMode = "commitment-preimage"
+	}
+
+	_, _, computedCommit, cErr := computePostsealCommitment(identity, req.SaltHex)
+	if cErr != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": cErr.Error()})
+		return
+	}
+	if !strings.EqualFold(computedCommit, onChainCommit) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "recipient or claim salt does not match on-chain commitment"})
+		return
+	}
+
+	chainTs, okTs := fetchLatestTimestamp(rpcURL)
+	if !okTs {
+		chainTs = uint64(time.Now().Unix())
+	}
+	if claimExpiry, _ := meta["claimExpiry"].(uint64); claimExpiry > 0 && chainTs > claimExpiry {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "intent claim window has expired"})
+		return
+	}
+	baseTs := chainTs
+	if nowUnix := uint64(time.Now().Unix()); nowUnix > baseTs {
+		baseTs = nowUnix
+	}
+	deadline := baseTs + 300
+
+	privAttester, _, err := parsePrivKey(attesterKey)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	sig, err := signClaimAttestation(privAttester, bscChainID, intentsAddr, req.IntentID, onChainCommit, payoutAddr, deadline)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	calldata, err := encodeClaimWithAttestation(req.IntentID, payoutAddr, deadline, sig)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	privSponsor, addrSponsor, err := parsePrivKey(sponsorKey)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	nonce, err := rpcHexBig(rpcURL, "eth_getTransactionCount", []any{addrSponsor, "pending"})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	rawTx, _, err := signLegacyTxEIP155(privSponsor, bscChainID, nonce.Uint64(), rpcGasPrice(rpcURL), 650_000, intentsAddr, big.NewInt(0), calldata)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	txHash, err := rpcBroadcast(rpcURL, rawTx)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "claim relay failed: " + err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"intentId":      req.IntentID,
+		"payoutAddress": payoutAddr,
+		"txHash":        txHash,
+		"authMode":      authMode,
+	})
+}
+
 func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", handleHealth)
@@ -771,6 +951,7 @@ func main() {
 	mux.HandleFunc("/api/sponsor", handleSponsor)
 	mux.HandleFunc("/api/solvers/bid", handleSolversBid)
 	mux.HandleFunc("/api/solvers/settle", handleSolversSettle)
+	mux.HandleFunc("/api/claim/relay", handleClaimRelay)
 	mux.HandleFunc("/api/spy/inspect", handleSpyInspect)
 	workers.Serve(mux)
 }

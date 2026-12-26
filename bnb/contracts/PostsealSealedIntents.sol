@@ -47,7 +47,11 @@ contract PostsealSealedIntents is ZamaBscConfig {
         address[] solvers;
     }
 
+    bytes32 public constant ATTEST_TYPEHASH = keccak256("postseal-bsc-attest-v1");
+
     Groth16ClaimVerifier public immutable verifier;
+    address public attesterAdmin;
+    address public trustedAttester;
     uint256 public nextIntentId = 1;
 
     mapping(address => bool) public registeredSolvers;
@@ -56,6 +60,7 @@ contract PostsealSealedIntents is ZamaBscConfig {
     mapping(uint256 => mapping(address => euint64)) internal _quotes;
     mapping(bytes32 => bool) public usedNullifiers;
 
+    event TrustedAttesterUpdated(address indexed previousAttester, address indexed newAttester);
     event SolverRegistered(address indexed solver);
     event SolverUnregistered(address indexed solver);
     event SealedIntentCreated(
@@ -82,6 +87,7 @@ contract PostsealSealedIntents is ZamaBscConfig {
     );
     event SealedIntentRefunded(uint256 indexed intentId, address indexed sender);
 
+    error NotAttesterAdmin();
     error NotRegisteredSolver();
     error InvalidDeadlines();
     error InvalidTokens();
@@ -100,8 +106,17 @@ contract PostsealSealedIntents is ZamaBscConfig {
     error InvalidClaimProof();
     error NullifierAlreadyUsed();
 
-    constructor(address verifierAddress) {
+    constructor(address verifierAddress, address initialAttester) {
         verifier = Groth16ClaimVerifier(verifierAddress);
+        attesterAdmin = msg.sender;
+        trustedAttester = initialAttester;
+        emit TrustedAttesterUpdated(address(0), initialAttester);
+    }
+
+    function setTrustedAttester(address newAttester) external {
+        if (msg.sender != attesterAdmin) revert NotAttesterAdmin();
+        emit TrustedAttesterUpdated(trustedAttester, newAttester);
+        trustedAttester = newAttester;
     }
 
     // -------------------------------------------------------------------------
@@ -352,6 +367,62 @@ contract PostsealSealedIntents is ZamaBscConfig {
         }
 
         _completeClaim(intentId, intent, payoutAddress, true);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4C. Gasless Private Claim via Off-Chain Google OAuth Attestation
+    // -------------------------------------------------------------------------
+
+    /**
+     * @notice Releases settled encrypted tokens directly to any chosen `payoutAddress`
+     *         via an ECDSA signature from `trustedAttester` after Google RS256 OAuth
+     *         verification — zero wallet connection, zero gas, and zero email calldata.
+     */
+    function claimWithAttestation(
+        uint256 intentId,
+        address payoutAddress,
+        uint64 deadline,
+        bytes calldata signature
+    ) external {
+        SealedIntent storage intent = _intents[intentId];
+        if (intent.sender == address(0)) revert IntentNotFound();
+        if (intent.status != IntentStatus.Settled) revert IntentNotSettled();
+        if (block.timestamp > intent.claimExpiry || block.timestamp > deadline) revert ClaimExpired();
+        if (payoutAddress == address(0) || signature.length != 65) revert InvalidClaimProof();
+
+        bytes32 structHash = keccak256(
+            abi.encode(
+                ATTEST_TYPEHASH,
+                block.chainid,
+                address(this),
+                intentId,
+                intent.recipientCommitment,
+                payoutAddress,
+                deadline
+            )
+        );
+        bytes32 ethSigned = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", structHash));
+
+        bytes32 r;
+        bytes32 s;
+        uint8 v;
+        assembly {
+            r := calldataload(signature.offset)
+            s := calldataload(add(signature.offset, 0x20))
+            v := byte(0, calldataload(add(signature.offset, 0x40)))
+        }
+        if (v < 27) v += 27;
+        if (
+            (v != 27 && v != 28) ||
+            uint256(s) > 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0
+        ) {
+            revert InvalidClaimProof();
+        }
+
+        address recovered = ecrecover(ethSigned, v, r, s);
+        if (recovered == address(0) || recovered != trustedAttester) revert InvalidClaimProof();
+
+        _completeClaim(intentId, intent, payoutAddress, false);
     }
 
     function _completeClaim(

@@ -1,4 +1,5 @@
 require("dns").setDefaultResultOrder("ipv4first");
+require("net").setDefaultAutoSelectFamily?.(false);
 const fs = require("fs");
 const path = require("path");
 
@@ -189,23 +190,22 @@ async function main() {
   if (!settleTx) throw new Error("Failed to settle intent");
   console.log("   settleIntent:", settleTx);
 
-  // 5. Temp Alice sponsors gas & claims encrypted cBNB + decrypts balance
-  console.log("5. Sponsoring Temp Alice gas & claiming encrypted cBNB...");
-  const sponsorAlice = await postJSON("/api/sponsor", {
-    address: aliceAcct.address,
-    mintCUSDT: false,
-  });
-  await publicClient.waitForTransactionReceipt({ hash: sponsorAlice.gasTxHash });
+  // 5. Zero-wallet, zero-gas delivery to an empty payout address via /api/claim/relay
+  console.log("5. Relaying gasless claimWithAttestation to 0-tBNB payout address...");
+  const aliceNativeBefore = await publicClient.getBalance({ address: aliceAcct.address });
+  if (aliceNativeBefore !== 0n) throw new Error("Expected empty payout address before gasless claim");
 
-  const claimHash = await aliceWallet.writeContract({
-    address: intents,
-    abi: intentsAbi,
-    functionName: "claimWithCommitment",
-    args: [BigInt(intentId), commit.saltHex, stringToHex(commit.normalizedEmail), aliceAcct.address],
-    gasPrice: 100_000_000n,
+  const relay = await postJSON("/api/claim/relay", {
+    intentId,
+    saltHex: commit.saltHex,
+    payoutAddress: aliceAcct.address,
+    email: commit.normalizedEmail,
   });
-  await publicClient.waitForTransactionReceipt({ hash: claimHash });
-  console.log("   claimWithCommitment:", claimHash);
+  await publicClient.waitForTransactionReceipt({ hash: relay.txHash });
+  console.log("   claimWithAttestation:", relay.txHash, "authMode:", relay.authMode);
+
+  const decryptedOut = await aliceSdk.createToken(cBNB).balanceOf(aliceAcct.address);
+  console.log("   Decrypted Alice cBNB balance (with 0 tBNB):", decryptedOut.toString());
 
   const spy = await postJSON("/api/spy/inspect", { intentId });
   console.log("6. Live Chain Spy on Intent #" + intentId + ":", JSON.stringify(spy, null, 2));
@@ -218,7 +218,9 @@ async function main() {
         workerUrl: BASE_URL,
         intentId,
         tempSender: senderAcct.address,
-        tempAlice: aliceAcct.address,
+        gaslessPayoutAddress: aliceAcct.address,
+        decryptedPayoutRaw: decryptedOut.toString(),
+        authMode: relay.authMode,
         txs: {
           sponsorSenderGas: sponsorSender.gasTxHash,
           sponsorSenderMint: sponsorSender.mintTxHash,
@@ -226,8 +228,7 @@ async function main() {
           solverABid: bids.txHashA,
           solverBBid: bids.txHashB,
           settleIntent: settleTx,
-          sponsorAliceGas: sponsorAlice.gasTxHash,
-          claimWithCommitment: claimHash,
+          claimWithAttestation: relay.txHash,
         },
         spy,
       },
