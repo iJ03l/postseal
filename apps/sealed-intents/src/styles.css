@@ -644,3 +644,46 @@ body {
 .c-bad {
   color: var(--danger);
 }
+
+/* EMBEDDED WIDGET MODE (?embed=1) */
+body.is-embed {
+  background: transparent;
+  min-height: 0;
+}
+
+body.is-embed .sky,
+body.is-embed .hero,
+body.is-embed .brand {
+  display: none;
+}
+
+body.is-embed .dark-card {
+  display: none;
+}
+
+body.is-embed.with-spy .dark-card {
+  display: block;
+}
+
+body.is-embed .topbar {
+  max-width: 460px;
+  padding: 6px 8px 8px;
+  justify-content: center;
+}
+
+body.is-embed.with-spy .topbar {
+  max-width: 960px;
+}
+
+body.is-embed .shell {
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 0 8px 12px;
+  grid-template-columns: 1fr;
+}
+
+body.is-embed.with-spy .shell {
+  max-width: 960px;
+  grid-template-columns: 1.05fr 0.95fr;
+}
+

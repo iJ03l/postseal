@@ -1,34 +1,53 @@
-# postseal
+# postseal — Sealed Cash for Any Email or Wallet
 
-**Pay any email, without exposing whose it is.**
+**BNB Privacy Hackathon (Zama — Confidential Onchain Finance on BSC Testnet)**
 
-postseal is an SDK plus a sealed-server image for paying a Gmail or Google Workspace address on NEAR before the recipient has a named wallet. Integrators run the server themselves. This project hosts nothing. The repository is unaudited. Do not use it with other people's money.
+[![BSC Testnet](https://img.shields.io/badge/BSC_Testnet-Chain_97-F0B90B?style=flat-square)](https://testnet.bscscan.com/address/0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145)
+[![Zama fhEVM](https://img.shields.io/badge/Zama-fhEVM_BSC_Testnet-00D632?style=flat-square)](https://docs.zama.org/protocol/solidity-guides/foundry/reference/chains-and-rpc#testnet-bnb_smart_chain_testnet)
+[![Live App](https://img.shields.io/badge/Live_Demo-Cloudflare_Workers-00D632?style=flat-square)](https://postseal-sealed-intents.idahorjoel.workers.dev)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black?style=flat-square)](LICENSE)
 
-[![NEAR Testnet](https://img.shields.io/badge/NEAR-Testnet-00C08B?style=flat-square)](https://explorer.testnet.near.org/accounts/postseal-escrow-a9dcbac3.testnet)
-[![TypeScript SDK](https://img.shields.io/badge/TypeScript-SDK-3178C6?style=flat-square)](packages/core)
-[![Intel TDX](https://img.shields.io/badge/Intel_TDX-dstack-0071C5?style=flat-square)](docs/TEE.md)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+> **Live BSC Testnet App:** [https://postseal-sealed-intents.idahorjoel.workers.dev](https://postseal-sealed-intents.idahorjoel.workers.dev)
 
-> **Status:** unaudited. First commit **23 Dec 2026**. Testnet claims used a synthetic token, the dstack simulator, and SIMULATED wrap and intents mocks. The contract credits the bound payout account on the public intents ledger. The claim page then runs the confidential shield. A real Google login, real TDX hardware, and a live Confidential Intents payout have not been run.
+### Confidentiality Design (What Stays Encrypted & Who Can Decrypt)
 
----
-
-## BNB Privacy Hackathon — Postseal Sealed Intents
-
-**Sealed Cash for Any Email on BNB Smart Chain Testnet (Zama fhEVM + Cash App UI + Go Cloudflare Worker)**
+| Field / State | On-Chain Visibility | Who Can Decrypt It |
+| --- | --- | --- |
+| Order size (`amountIn` `cUSDT`) | **Encrypted (`euint64` handle)** via `@zama-fhe/sdk` | Sender (`FHE.allow`) & escrow contract only |
+| Reserve price (`minAmountOut` `cBNB`) | **Encrypted (`euint64` handle)** — never exposed to solvers | Sender only (computed homomorphically) |
+| Competing bids (`Solver A`, `Solver B`) | **Encrypted (`euint64` handles)** — losing bids never decrypt | Bidding solver (`FHE.allow`); contract settles winner via `FHE.gt` / `FHE.select` |
+| Winning payout (`settledAmountOut`) | **Encrypted ERC-7984 balance** (`cBNB`) | Recipient `payoutAddress` via Zama KMS EIP-712 re-encryption |
+| Recipient (`email` or `0x` wallet) | **Salted SHA-256 commitment** (`postseal-email-v1`) | Private off-chain claim link (`#intent=...&salt=...`); revealed only upon `claimWithCommitment` |
 
 ### How It Works
-- **No Wallet Needed (Temp Wallet):** Visitors automatically get an ephemeral BSC Testnet wallet gas-sponsored by the Go Worker (`/api/sponsor`), or can connect MetaMask anytime.
-- **2-Click Flow (`Pay` → `Claim`):**
-  1. **Pay Privately:** Sender enters an amount (`cUSDT`), hidden minimum (`cBNB`), and recipient email or `0x` wallet address. Browser encrypts inputs via `@zama-fhe/sdk`, locks `cUSDT` against a salted SHA-256 commitment (`postseal-email-v1`), and broadcasts `createSealedIntent`.
-  2. **Autonomous Blind Solvers:** Two independent BSC Testnet solver bots (`Solver A` and `Solver B`) automatically submit competing FHE-encrypted quotes (`submitSealedQuote`) and execute branchless single-tx settlement (`settleIntent`) without ever seeing order size, reserve price, or losing quotes.
-  3. **Claim Privately:** Recipient opens the generated claim link (`#intent=...&salt=...`), claims encrypted `cBNB`, and decrypts their balance via Zama ACL.
+- **Zero-Wallet Onboarding (Temp Wallet):** Visitors automatically receive an ephemeral BSC Testnet wallet gas-sponsored by the Go WASM Worker (`/api/sponsor`), or can connect MetaMask anytime.
+- **2-Tab Flow (`Pay` → `Claim`):**
+  1. **Pay Privately:** Enter `cUSDT` amount, hidden `Min Out (cBNB)`, and recipient email or `0x` address. Browser encrypts handles via `@zama-fhe/sdk`, signs `setOperator` + `createSealedIntent`, and locks `cUSDT` against a salted SHA-256 commitment.
+  2. **Autonomous Blind Solvers:** Two independent BSC Testnet solver bots (`Solver A` and `Solver B`) submit FHE-encrypted `cBNB` quotes (`submitSealedQuote`) and settle branchlessly (`settleIntent`) in one transaction without seeing size, reserve, or losing quotes.
+  3. **Claim Privately:** Open the claim link (to any email claimer's Temp Wallet or any `0x` payout address), claim encrypted `cBNB`, and decrypt balance cleanly.
 - **On-Chain Chain Spy:** Real-time BSC Testnet RPC inspector displaying ciphertext `euint64` handles and 0% leaked audit status against a public intent comparison toggle.
 
-### Live BSC Testnet Deployment (Chain ID 97)
-- **Free Cloudflare App:** [https://postseal-sealed-intents.idahorjoel.workers.dev](https://postseal-sealed-intents.idahorjoel.workers.dev)
+### Embeddable Checkout Widget (`?embed=1` & `/embed.js`)
+
+Any BSC dApp, AI agent UI, or checkout can embed the Cash App Pay/Claim widget in two lines:
+
+```html
+<div id="postseal-pay"></div>
+<script
+  src="https://postseal-sealed-intents.idahorjoel.workers.dev/embed.js"
+  data-target="#postseal-pay"
+  data-to="alice@gmail.com"
+  data-amount="500"
+  data-min-out="480"
+></script>
+```
+
+Or mount programmatically via `PostsealEmbed.mount("#postseal-pay", { to, amount, minOut, onPaid, onClaimed })`, or iframe directly at `https://postseal-sealed-intents.idahorjoel.workers.dev/?embed=1` (`postMessage` emits `postseal:ready`, `postseal:paid`, `postseal:claimed`, `postseal:resize`).
+
+### Live BSC Testnet Deployment (`chainId: 97`)
+- **Cloudflare App:** [https://postseal-sealed-intents.idahorjoel.workers.dev](https://postseal-sealed-intents.idahorjoel.workers.dev)
 - **Go Cloudflare Worker (`apps/sealed-intents/backend/`):** WebAssembly (`syumai/workers`) with pure-Go EIP-155 tx signing (`evmtx.go`), serving `/api/health`, `/api/commitment`, `/api/sponsor`, `/api/solvers/bid`, `/api/solvers/settle`, and `/api/spy/inspect`.
-- **TypeScript Frontend (`apps/sealed-intents/src/`):** Cash App Design System UI (`Satoshi` custom font, animated cloud sky, Jewel logo, icon-letter hero, Obsidian Chain Spy card) with `@zama-fhe/sdk` + `viem`.
+- **TypeScript Frontend (`apps/sealed-intents/src/`):** Cash App Design System UI (`Satoshi` font, moving cloud sky, Jewel logo, icon-letter hero, Obsidian Chain Spy card, `?embed=1` widget mode) with `@zama-fhe/sdk` + `viem`.
 
 | Contract / Role | BSC Testnet Address |
 | --- | --- |
@@ -39,7 +58,7 @@ postseal is an SDK plus a sealed-server image for paying a Gmail or Google Works
 | Autonomous `Solver A` | [`0x18AFcB853b732F610E5228d127E43668a2bbB03D`](https://testnet.bscscan.com/address/0x18AFcB853b732F610E5228d127E43668a2bbB03D) |
 | Autonomous `Solver B` | [`0xcB17a76e5f2b270b477EA6A513f13Bf9D506A1f1`](https://testnet.bscscan.com/address/0xcB17a76e5f2b270b477EA6A513f13Bf9D506A1f1) |
 
-**Live E2E Run on BSC Testnet ([`bscTestnet-e2e.json`](bnb/deployments/bscTestnet-e2e.json)):**
+**Verified On-Chain BSC Testnet Transactions ([`bscTestnet-e2e.json`](bnb/deployments/bscTestnet-e2e.json)):**
 - `createSealedIntent (#1)`: [0x7468f51d…](https://testnet.bscscan.com/tx/0x7468f51d5efd3933f8e0c223e8c9e5c670e7369ccfabde513c71dff268751e9b)
 - `submitSealedQuote`: [0x7713628d…](https://testnet.bscscan.com/tx/0x7713628d7bd6b044287d4f2215705c4e6515bde9c87598597e6ee41f007af8fb)
 - `settleIntent`: [0x79fb3e1a…](https://testnet.bscscan.com/tx/0x79fb3e1ac8564f91c1d2f2a3fbbd8e03b1026f79e3e816328aea717ad6ba5227)
@@ -65,6 +84,10 @@ npm run deploy --prefix apps/sealed-intents
 See [`bnb/README.md`](bnb/README.md) for Zama BSC Testnet Protocol Registry addresses.
 
 ---
+
+## Legacy Core Workspace (NEAR Email Escrow Reference)
+
+The directories below (`packages/`, `contracts/`, `crates/`, `server/`, `spec/`, `docs/`) hold the earlier NEAR email-escrow protocol specification and simulated reference SDK preserved in this repository history (unaudited; live BNB Privacy Hackathon deployment above runs entirely on BSC Testnet + Zama fhEVM without NEAR or 1Click).
 
 ## Try It Locally (NEAR Core SDK)
 

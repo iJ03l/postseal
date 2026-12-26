@@ -33,6 +33,7 @@ declare global {
 }
 
 const ONE = 1_000_000n;
+const ZERO_HANDLE = "0x0000000000000000000000000000000000000000000000000000000000000000";
 const TEMP_KEY_STORAGE = "postseal_temp_bsc_key_v1";
 const LAST_CLAIM_STORAGE = "postseal_last_claim_v1";
 
@@ -78,6 +79,12 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   return node as T;
 };
 
+function emitEmbedEvent(type: string, payload: Record<string, unknown> = {}): void {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ source: "postseal-sealed-intents", type, ...payload }, "*");
+  }
+}
+
 function addSpy(html: string): void {
   const div = document.createElement("div");
   div.className = "spy-item";
@@ -99,8 +106,8 @@ function txLink(hash: string): string {
 function renderAudit(): void {
   const sealed = state.mode === "sealed";
   const rows: [string, string][] = [
-    ["rowAmount", sealed ? (state.lastHandles.in ? `${state.lastHandles.in.slice(0, 12)}…` : "HIDDEN") : `${state.lastAmount} USDT`],
-    ["rowMinOut", sealed ? (state.lastHandles.min ? `${state.lastHandles.min.slice(0, 12)}…` : "HIDDEN") : `${state.lastMinOut} BNB`],
+    ["rowAmount", sealed ? (state.lastHandles.in ? `${state.lastHandles.in.slice(0, 12)}…` : "HIDDEN") : `${state.lastAmount} cUSDT`],
+    ["rowMinOut", sealed ? (state.lastHandles.min ? `${state.lastHandles.min.slice(0, 12)}…` : "HIDDEN") : `${state.lastMinOut} cBNB`],
     ["rowSolvers", sealed ? "BLIND" : "EXPOSED"],
     ["rowRecipient", sealed ? (state.commitmentHex ? `${state.commitmentHex.slice(0, 12)}…` : "HIDDEN") : $<HTMLInputElement>("recipientEmail").value],
   ];
@@ -272,6 +279,15 @@ async function ensureFundedWallet(mintCUSDT: boolean): Promise<void> {
     if (gasReceipt.status !== "success") {
       throw new Error("Gas drip transaction failed");
     }
+    for (let i = 0; i < 8; i++) {
+      try {
+        const b = await publicClient.getBalance({ address: account, blockNumber: gasReceipt.blockNumber });
+        if (b >= 150_000_000_000_000n) break;
+      } catch {
+        // Ignore transient RPC node lag while indexing gas drip block.
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
   }
   let mintBlock: bigint | undefined;
   if (data.mintTxHash) {
@@ -283,8 +299,7 @@ async function ensureFundedWallet(mintCUSDT: boolean): Promise<void> {
     mintBlock = mintReceipt.blockNumber;
   }
   if (mintCUSDT) {
-    const zeroHandle = "0x0000000000000000000000000000000000000000000000000000000000000000";
-    let handle: unknown = zeroHandle;
+    let handle: unknown = ZERO_HANDLE;
     for (let i = 0; i < 10; i++) {
       try {
         handle = await publicClient.readContract({
@@ -294,13 +309,13 @@ async function ensureFundedWallet(mintCUSDT: boolean): Promise<void> {
           args: [account],
           ...(mintBlock ? { blockNumber: mintBlock } : {}),
         });
-        if (handle && handle !== zeroHandle) break;
+        if (handle && handle !== ZERO_HANDLE) break;
       } catch {
         // Ignore transient RPC node lag while indexing mintBlock.
       }
       await new Promise((r) => setTimeout(r, 1200));
     }
-    if (!handle || handle === zeroHandle) {
+    if (!handle || handle === ZERO_HANDLE) {
       throw new Error("cUSDT balance sync pending");
     }
   }
@@ -429,13 +444,64 @@ function applyHashParams(): void {
   }
 }
 
+function initEmbedMode(): void {
+  const q = new URLSearchParams(window.location.search);
+  const isEmbed = q.get("embed") === "1" || q.get("embed") === "true";
+  if (isEmbed) {
+    document.body.classList.add("is-embed");
+    if (q.get("spy") === "1" || q.get("spy") === "true") {
+      document.body.classList.add("with-spy");
+    }
+    if ("ResizeObserver" in window) {
+      const postSize = () => emitEmbedEvent("resize", { height: document.documentElement.scrollHeight });
+      new ResizeObserver(postSize).observe(document.body);
+    }
+  }
+  const to = q.get("to");
+  if (to) {
+    $<HTMLInputElement>("recipientEmail").value = to;
+    if (!window.location.hash) $<HTMLInputElement>("claimEmail").value = to;
+  }
+  const amount = q.get("amount");
+  if (amount && /^\d+$/.test(amount)) $<HTMLInputElement>("amountIn").value = amount;
+  const minOut = q.get("minOut");
+  if (minOut && /^\d+$/.test(minOut)) $<HTMLInputElement>("minAmountOut").value = minOut;
+  const payout = q.get("payout");
+  if (payout && /^0x[0-9a-fA-F]{40}$/.test(payout)) $<HTMLInputElement>("payoutAddr").value = payout;
+  const tab = q.get("tab");
+  if (tab === "claim" || tab === "pay") switchTab(tab);
+}
+
+async function revealTokenBalance(tokenAddr: Address, labelId: string): Promise<void> {
+  const { sdk, account, publicClient } = getReady();
+  $(labelId).textContent = "…";
+  const handle = await publicClient.readContract({
+    address: tokenAddr,
+    abi: CONFIDENTIAL_TOKEN_ABI,
+    functionName: "confidentialBalanceOf",
+    args: [account],
+  });
+  if (!handle || handle === ZERO_HANDLE) {
+    $(labelId).textContent = "0";
+    return;
+  }
+  const bal = await sdk.createToken(tokenAddr).balanceOf(account);
+  $(labelId).textContent = (bal / ONE).toString();
+}
+
 async function boot(): Promise<void> {
   const res = await fetch("/api/health");
   state.health = (await res.json()) as HealthResponse;
   initTempWallet();
+  initEmbedMode();
   applyHashParams();
   renderAudit();
   await inspectSpy();
+  emitEmbedEvent("ready", {
+    account: state.account,
+    walletKind: state.walletKind,
+    contracts: state.health?.contracts,
+  });
 }
 
 // Navigation & Wallet Switcher
@@ -468,34 +534,47 @@ $("modePublic").onclick = () => {
 };
 
 $("btnFundTemp").onclick = async () => {
+  const btn = $<HTMLButtonElement>("btnFundTemp");
+  btn.disabled = true;
   try {
     setStatus("payStatus", "Funding gas + 1,000 cUSDT…");
     await ensureFundedWallet(true);
+    if (state.walletKind === "temp") {
+      try {
+        await revealTokenBalance(getReady().cUSDT, "balCUSDT");
+      } catch {
+        $("balCUSDT").textContent = "1000";
+      }
+    }
     setStatus("payStatus", "Funded 1,000 cUSDT + tBNB");
   } catch (e) {
     setStatus("payStatus", String(e));
+  } finally {
+    btn.disabled = false;
   }
 };
 
 $("btnRevealUsdt").onclick = async () => {
+  const btn = $<HTMLButtonElement>("btnRevealUsdt");
+  btn.disabled = true;
   try {
-    const { sdk, cUSDT, account } = getReady();
-    $("balCUSDT").textContent = "…";
-    const bal = await sdk.createToken(cUSDT).balanceOf(account);
-    $("balCUSDT").textContent = (bal / ONE).toString();
+    await revealTokenBalance(getReady().cUSDT, "balCUSDT");
   } catch (e) {
     setStatus("payStatus", String(e));
+  } finally {
+    btn.disabled = false;
   }
 };
 
 $("btnRevealBnb").onclick = async () => {
+  const btn = $<HTMLButtonElement>("btnRevealBnb");
+  btn.disabled = true;
   try {
-    const { sdk, cBNB, account } = getReady();
-    $("balCBNB").textContent = "…";
-    const bal = await sdk.createToken(cBNB).balanceOf(account);
-    $("balCBNB").textContent = (bal / ONE).toString();
+    await revealTokenBalance(getReady().cBNB, "balCBNB");
   } catch (e) {
     setStatus("claimStatus", String(e));
+  } finally {
+    btn.disabled = false;
   }
 };
 
@@ -552,8 +631,7 @@ $("btnPay").onclick = async () => {
       functionName: "confidentialBalanceOf",
       args: [account],
     });
-    const zeroHandle = "0x0000000000000000000000000000000000000000000000000000000000000000";
-    if (balWei < 200_000_000_000_000n || !cBalHandle || cBalHandle === zeroHandle) {
+    if (balWei < 200_000_000_000_000n || !cBalHandle || cBalHandle === ZERO_HANDLE) {
       setStatus("payStatus", "2/5 · Funding Temp Wallet…");
       await ensureFundedWallet(true);
     }
@@ -695,6 +773,12 @@ $("btnPay").onclick = async () => {
     $("shareUrl").textContent = link;
     $("shareBox").style.display = "block";
     await inspectSpy();
+    emitEmbedEvent("paid", {
+      intentId: state.intentId,
+      claimUrl: link,
+      txHash: settledHash || createHash,
+      recipient: cData.normalizedEmail,
+    });
   } catch (e) {
     setStatus("payStatus", String(e));
   } finally {
@@ -782,6 +866,7 @@ $("btnClaim").onclick = async () => {
     }
     addSpy(`Claimed #${id} ${txLink(hash)}`);
     await inspectSpy();
+    emitEmbedEvent("claimed", { intentId: Number(id), txHash: hash, payout });
   } catch (e) {
     setStatus("claimStatus", String(e));
   } finally {

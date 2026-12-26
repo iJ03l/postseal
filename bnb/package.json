@@ -2,14 +2,12 @@
   "name": "@postseal/bnb-sealed-intents",
   "version": "0.1.0",
   "private": true,
-  "description": "Postseal Sealed Intents on BNB Smart Chain Testnet (Zama fhEVM + ERC-7984 + Blind Solver Auction + ZK Claim + NEAR Confidential Intents)",
+  "description": "Postseal Sealed Intents on BNB Smart Chain Testnet (Zama fhEVM + ERC-7984 + Blind Solver Auction + Private Claims)",
   "scripts": {
     "compile": "hardhat compile",
     "test": "hardhat test",
     "deploy:bsc": "hardhat run scripts/deploy-bsc.cjs --network bscTestnet",
-    "deploy:local": "hardhat run scripts/deploy-bsc.cjs --network hardhat",
-    "demo:bsc": "hardhat run scripts/run-bsc-demo.cjs --network bscTestnet",
-    "serve:demo": "node scripts/serve-demo.cjs"
+    "deploy:local": "hardhat run scripts/deploy-bsc.cjs --network hardhat"
   },
   "dependencies": {
     "@fhevm/solidity": "^0.11.1",
