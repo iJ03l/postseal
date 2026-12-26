@@ -242,6 +242,15 @@ body {
   height: 100%;
 }
 
+.hero-sub {
+  max-width: 720px;
+  margin: 12px auto 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #374151;
+}
+
 .hero-meta {
   margin-top: 14px;
   display: flex;

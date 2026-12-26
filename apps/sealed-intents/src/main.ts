@@ -133,7 +133,7 @@ function renderAudit(): void {
   const rows: [string, string][] = [
     ["rowAmount", sealed ? (state.lastHandles.in ? `${state.lastHandles.in.slice(0, 12)}…` : "HIDDEN") : `${state.lastAmount} ${state.lastPairIn}`],
     ["rowMinOut", sealed ? (state.lastHandles.min ? `${state.lastHandles.min.slice(0, 12)}…` : "HIDDEN") : `${state.lastMinOut} ${state.lastPairOut}`],
-    ["rowSolvers", sealed ? "BLIND" : "EXPOSED"],
+    ["rowSolvers", sealed ? "SEALED" : "EXPOSED"],
     ["rowRecipient", sealed ? (state.commitmentHex ? `${state.commitmentHex.slice(0, 12)}…` : "HIDDEN") : $<HTMLInputElement>("recipientEmail").value],
   ];
   for (const [id, text] of rows) {
@@ -480,7 +480,7 @@ function updateSwapLabels(): void {
   const usdtIn = state.swapDirection === "usdtToBnb";
   $("swapPairLabel").textContent = usdtIn ? "cUSDT → cBNB" : "cBNB → cUSDT";
   $("swapInUnit").textContent = usdtIn ? "cUSDT" : "cBNB";
-  $("swapMinOutLabel").textContent = usdtIn ? "Min Out (cBNB)" : "Min Out (cUSDT)";
+  $("swapMinOutLabel").textContent = usdtIn ? "Min Receive (cBNB)" : "Min Receive (cUSDT)";
   $("swapBalIn").textContent = usdtIn ? $("balCUSDT").textContent || "•••" : $("balCBNB").textContent || "•••";
 }
 
@@ -669,7 +669,7 @@ async function syncClaimUI(): Promise<void> {
   const btn = $<HTMLButtonElement>("btnClaim");
   const wrap = $("googleBtnWrap");
 
-  btn.textContent = isEmailClaim ? "Sign in with Google & Claim" : "Claim Privately (Gasless)";
+  btn.textContent = isEmailClaim ? "Sign in with Google & Claim" : "Claim Privately (0 Gas)";
   if (!isEmailClaim) {
     wrap.style.display = "none";
     wrap.innerHTML = "";

@@ -41,42 +41,39 @@
 
   <!-- CENTERED HERO WITH ICON LETTER REPLACEMENTS -->
   <section class="hero">
-    <h1 class="hero-title" aria-label="SEALED CASH FOR ANY EMAIL">
+    <h1 class="hero-title" aria-label="PRIVATE SWAPS TO ANY EMAIL">
       <span class="hero-line">
-        SE<span class="glyph" aria-hidden="true">
-          <svg viewBox="0 0 64 64" fill="none">
-            <path d="M32 6L58 58H43.5L38.2 46.5H25.8L20.5 58H6L32 6ZM32 23.5L28 35H36L32 23.5Z" fill="#00D632"/>
-          </svg>
-        </span>LED&nbsp;C<span class="glyph" aria-hidden="true">
+        PRIVATE&nbsp;SW<span class="glyph" aria-hidden="true">
           <svg viewBox="0 0 64 64" fill="none">
             <rect x="6" y="6" width="52" height="52" rx="16" fill="#00D632"/>
             <path d="M32 16L46 48H37.8L35 41H29L26.2 48H18L32 16ZM32 26.5L30 34H34L32 26.5Z" fill="#FFFFFF"/>
           </svg>
-        </span>SH
+        </span>PS
       </span>
       <span class="hero-line">
-        F<span class="glyph" aria-hidden="true">
+        T<span class="glyph" aria-hidden="true">
           <svg viewBox="0 0 64 64" fill="none">
             <circle cx="32" cy="34" r="24" stroke="#000000" stroke-width="11"/>
             <rect x="27" y="25" width="10" height="16" rx="5" fill="#00D632"/>
           </svg>
-        </span>R&nbsp;ANY&nbsp;<span class="glyph" aria-hidden="true">
+        </span>&nbsp;ANY&nbsp;<span class="glyph" aria-hidden="true">
           <svg viewBox="0 0 64 64" fill="none">
-            <rect x="6" y="10" width="52" height="44" rx="14" fill="#00D632"/>
-            <path d="M16 22L32 34L48 22" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M22 42H42" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+            <rect x="6" y="8" width="52" height="48" rx="15" fill="#00D632"/>
+            <path d="M21 20H44M21 32H39M21 44H44" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round"/>
+            <path d="M21 20V44" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round"/>
           </svg>
         </span>MAIL
       </span>
     </h1>
+    <p class="hero-sub">Private BNB Chain payments &amp; blind solver swaps — claim to any 0x with 0 gas.</p>
     <div class="hero-meta">
-      <span id="chainChip" class="hero-chip">BSC Testnet · Zama FHE</span>
+      <span id="chainChip" class="hero-chip">BSC Testnet · Zama fhEVM · Gasless Claim</span>
     </div>
   </section>
 
   <!-- CENTERED APP SHELL -->
   <main class="shell">
-    <!-- LEFT: LAYMAN 2-TAB CASH APP CARD -->
+    <!-- LEFT: LAYMAN 3-TAB CASH APP CARD -->
     <section class="card light-card">
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="pay">Pay</button>
@@ -90,7 +87,7 @@
           <span class="bal-label">cUSDT <strong id="balCUSDT">•••</strong></span>
           <div class="chip-actions">
             <button id="btnRevealUsdt" class="chip-btn">Reveal</button>
-            <button id="btnFundTemp" class="chip-btn">Fund</button>
+            <button id="btnFundTemp" class="chip-btn">Faucet</button>
           </div>
         </div>
 
@@ -101,16 +98,16 @@
 
         <div class="field-group">
           <label class="field">
-            <span>Min Out (cBNB)</span>
+            <span>Min Payout (cBNB)</span>
             <input id="minAmountOut" type="number" value="480" min="1" />
           </label>
           <label class="field">
-            <span>To (Email or 0x)</span>
+            <span>Send To (Email or 0x)</span>
             <input id="recipientEmail" type="text" value="alice@gmail.com" placeholder="alice@gmail.com or 0x..." />
           </label>
         </div>
 
-        <button id="btnPay" class="pill-btn green full">Pay Privately</button>
+        <button id="btnPay" class="pill-btn green full">Pay &amp; Convert Privately</button>
         <div id="payStatus" class="result-pill" style="display:none;"></div>
         <div id="shareBox" class="share-box" style="display:none;">
           <div class="share-row">
@@ -141,7 +138,7 @@
 
         <div class="field-group">
           <label class="field">
-            <span id="swapMinOutLabel">Min Out (cBNB)</span>
+            <span id="swapMinOutLabel">Min Receive (cBNB)</span>
             <input id="swapMinOut" type="number" value="240" min="1" />
           </label>
         </div>
@@ -163,47 +160,47 @@
             <input id="claimIntentId" type="number" min="1" placeholder="e.g. 6" />
           </label>
           <label class="field">
-            <span>To (Email or 0x)</span>
+            <span>For (Email or 0x)</span>
             <input id="claimEmail" type="text" placeholder="alice@gmail.com or 0x..." />
           </label>
           <label class="field">
-            <span>Salt</span>
+            <span>Secret Salt</span>
             <input id="claimSalt" type="text" placeholder="0x..." />
           </label>
           <label class="field">
-            <span>Payout</span>
+            <span>Deliver To</span>
             <input id="payoutAddr" type="text" placeholder="Any 0x address (no wallet needed)" />
           </label>
         </div>
 
-        <button id="btnClaim" class="pill-btn green full">Claim Privately (Gasless)</button>
+        <button id="btnClaim" class="pill-btn green full">Claim Privately (0 Gas)</button>
         <div id="googleBtnWrap" style="display:none; margin-top:10px; justify-content:center;"></div>
         <div id="claimStatus" class="result-pill" style="display:none;"></div>
       </div>
     </section>
 
-    <!-- RIGHT: CASH APP OBSIDIAN CHAIN-SPY CARD -->
+    <!-- RIGHT: CASH APP OBSIDIAN PRIVACY INSPECTOR CARD -->
     <section class="card dark-card">
       <div class="spy-head">
-        <h2>Chain Spy</h2>
+        <h2>On-Chain Privacy</h2>
         <div class="seg">
-          <button id="modeSealed" class="seg-btn active">Sealed</button>
-          <button id="modePublic" class="seg-btn">Public</button>
+          <button id="modeSealed" class="seg-btn active">Postseal</button>
+          <button id="modePublic" class="seg-btn">Normal DEX</button>
         </div>
       </div>
 
       <div class="audit-list">
         <div class="audit-row">
-          <span>Amount</span>
+          <span>Order Size</span>
           <span id="rowAmount" class="audit-val safe">HIDDEN</span>
         </div>
         <div class="audit-row">
-          <span>Min Out</span>
+          <span>Min Payout</span>
           <span id="rowMinOut" class="audit-val safe">HIDDEN</span>
         </div>
         <div class="audit-row">
-          <span>Solvers</span>
-          <span id="rowSolvers" class="audit-val safe">BLIND</span>
+          <span>Solver Bids</span>
+          <span id="rowSolvers" class="audit-val safe">SEALED</span>
         </div>
         <div class="audit-row">
           <span>Recipient</span>
@@ -214,7 +211,7 @@
       <div class="spy-rpc">
         <div class="rpc-head">
           <span id="rpcBlock">BSC #—</span>
-          <button id="btnInspect" class="rpc-btn">Inspect</button>
+          <button id="btnInspect" class="rpc-btn">Refresh</button>
         </div>
         <div id="spyFeed" class="spy-feed"></div>
       </div>
