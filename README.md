@@ -1,6 +1,8 @@
 # postseal — Sealed Cash for Any Email or Wallet
 
-**BNB Privacy Hackathon (Zama — Confidential Onchain Finance on BSC Testnet)**
+**Blind FHE intent auctions on BNB Chain where swaps, payments, solver quotes, and recipients stay encrypted from submission to settlement.**
+
+_BNB Privacy Hackathon (Zama — Confidential Onchain Finance on BSC Testnet)_
 
 [![BSC Testnet](https://img.shields.io/badge/BSC_Testnet-Chain_97-F0B90B?style=flat-square)](https://testnet.bscscan.com/address/0x85BE5410b1135fe509CCaE8da934ABdaDD2b3145)
 [![Zama fhEVM](https://img.shields.io/badge/Zama-fhEVM_BSC_Testnet-00D632?style=flat-square)](https://docs.zama.org/protocol/solidity-guides/foundry/reference/chains-and-rpc#testnet-bnb_smart_chain_testnet)
