@@ -523,6 +523,35 @@ func handleSolversBid(w http.ResponseWriter, r *http.Request) {
 	rpcURL := envOr("BSC_TESTNET_RPC_URL", defaultBscRPC)
 	gasPrice := rpcGasPrice(rpcURL)
 
+	// Proactively keep Solver A / B funded from Sponsor whenever balance dips below 0.0003 tBNB.
+	if sponsorKey := envOr("SPONSOR_PRIVATE_KEY", ""); sponsorKey != "" {
+		balA, errA := rpcHexBig(rpcURL, "eth_getBalance", []any{addrA, "latest"})
+		balB, errB := rpcHexBig(rpcURL, "eth_getBalance", []any{addrB, "latest"})
+		minSolverWei := big.NewInt(300_000_000_000_000)
+		needA := errA == nil && balA.Cmp(minSolverWei) < 0
+		needB := errB == nil && balB.Cmp(minSolverWei) < 0
+		if needA || needB {
+			if privS, addrS, pErr := parsePrivKey(sponsorKey); pErr == nil {
+				if sNonce, nErr := rpcHexBig(rpcURL, "eth_getTransactionCount", []any{addrS, "pending"}); nErr == nil {
+					n := sNonce.Uint64()
+					topUp := big.NewInt(2_000_000_000_000_000) // 0.002 tBNB (~150 quotes)
+					if needA {
+						if raw, _, sErr := signLegacyTxEIP155(privS, bscChainID, n, gasPrice, 21000, addrA, topUp, nil); sErr == nil {
+							if _, bErr := rpcBroadcast(rpcURL, raw); bErr == nil {
+								n++
+							}
+						}
+					}
+					if needB {
+						if raw, _, sErr := signLegacyTxEIP155(privS, bscChainID, n, gasPrice, 21000, addrB, topUp, nil); sErr == nil {
+							_, _ = rpcBroadcast(rpcURL, raw)
+						}
+					}
+				}
+			}
+		}
+	}
+
 	nonceA, err := rpcHexBig(rpcURL, "eth_getTransactionCount", []any{addrA, "pending"})
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
@@ -660,7 +689,7 @@ func handleSolversSettle(w http.ResponseWriter, r *http.Request) {
 
 	var bestKey string
 	var bestBal *big.Int
-	for _, k := range []string{keyB, keyA} {
+	for _, k := range []string{envOr("SPONSOR_PRIVATE_KEY", ""), keyB, keyA} {
 		if k == "" {
 			continue
 		}

@@ -84,7 +84,7 @@
       <!-- PAY TAB -->
       <div class="pane active" id="pane-pay">
         <div class="chip-row">
-          <span class="bal-label">cUSDT <strong id="balCUSDT">•••</strong></span>
+          <span class="bal-label"><span id="payBalUnit">cUSDT</span> <strong id="balCUSDT">•••</strong></span>
           <div class="chip-actions">
             <button id="btnRevealUsdt" class="chip-btn">Reveal</button>
             <button id="btnFundTemp" class="chip-btn">Faucet</button>
@@ -93,13 +93,24 @@
 
         <div class="hero-amount">
           <input id="amountIn" type="number" value="500" min="1" aria-label="Amount" />
-          <span class="unit">cUSDT</span>
+          <select id="payTokenIn" class="token-select" aria-label="Pay With Token">
+            <option value="cUSDT">cUSDT</option>
+            <option value="cBNB">cBNB</option>
+          </select>
         </div>
+
+        <div id="payRoute" class="flow-route"></div>
 
         <div class="field-group">
           <label class="field">
-            <span>Min Payout (cBNB)</span>
-            <input id="minAmountOut" type="number" value="480" min="1" />
+            <span id="payMinOutLabel">Min Receive</span>
+            <div class="field-right">
+              <input id="minAmountOut" type="number" value="480" min="1" />
+              <select id="payTokenOut" class="token-select mini" aria-label="Recipient Token">
+                <option value="cBNB">cBNB</option>
+                <option value="cUSDT">cUSDT</option>
+              </select>
+            </div>
           </label>
           <label class="field">
             <span>Send To (Email or 0x)</span>
@@ -128,18 +139,30 @@
           <div class="chip-actions">
             <button id="btnSwapFlip" class="chip-btn">Flip ⇅</button>
             <button id="btnSwapReveal" class="chip-btn">Reveal</button>
+            <button id="btnFundSwap" class="chip-btn">Faucet</button>
           </div>
         </div>
 
         <div class="hero-amount">
           <input id="swapAmountIn" type="number" value="250" min="1" aria-label="Swap Amount" />
-          <span id="swapInUnit" class="unit">cUSDT</span>
+          <select id="swapTokenIn" class="token-select" aria-label="Swap With Token">
+            <option value="cUSDT">cUSDT</option>
+            <option value="cBNB">cBNB</option>
+          </select>
         </div>
+
+        <div id="swapRoute" class="flow-route"></div>
 
         <div class="field-group">
           <label class="field">
-            <span id="swapMinOutLabel">Min Receive (cBNB)</span>
-            <input id="swapMinOut" type="number" value="240" min="1" />
+            <span id="swapMinOutLabel">Min Receive</span>
+            <div class="field-right">
+              <input id="swapMinOut" type="number" value="240" min="1" />
+              <select id="swapTokenOut" class="token-select mini" aria-label="Swap To Token">
+                <option value="cBNB">cBNB</option>
+                <option value="cUSDT">cUSDT</option>
+              </select>
+            </div>
           </label>
         </div>
 
@@ -154,24 +177,36 @@
           <button id="btnRevealBnb" class="chip-btn">Reveal</button>
         </div>
 
+        <div id="claimRoute" class="flow-route"></div>
+
         <div class="field-group">
           <label class="field">
-            <span>Intent #</span>
-            <input id="claimIntentId" type="number" min="1" placeholder="e.g. 6" />
-          </label>
-          <label class="field">
-            <span>For (Email or 0x)</span>
-            <input id="claimEmail" type="text" placeholder="alice@gmail.com or 0x..." />
-          </label>
-          <label class="field">
-            <span>Secret Salt</span>
-            <input id="claimSalt" type="text" placeholder="0x..." />
+            <span>Claim Link</span>
+            <input id="claimLinkInput" type="text" placeholder="Paste https://…/#intent=1&salt=0x…" />
           </label>
           <label class="field">
             <span>Deliver To</span>
             <input id="payoutAddr" type="text" placeholder="Any 0x address (no wallet needed)" />
           </label>
         </div>
+
+        <details id="claimManualBox" class="manual-box">
+          <summary>Manual claim fields</summary>
+          <div class="field-group">
+            <label class="field">
+              <span>Intent #</span>
+              <input id="claimIntentId" type="number" min="1" placeholder="e.g. 6" />
+            </label>
+            <label class="field">
+              <span>For (Email or 0x)</span>
+              <input id="claimEmail" type="text" placeholder="alice@gmail.com or 0x..." />
+            </label>
+            <label class="field">
+              <span>Secret Salt</span>
+              <input id="claimSalt" type="text" placeholder="0x..." />
+            </label>
+          </div>
+        </details>
 
         <button id="btnClaim" class="pill-btn green full">Claim Privately (0 Gas)</button>
         <div id="googleBtnWrap" style="display:none; margin-top:10px; justify-content:center;"></div>
