@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate per-scene Edge TTS voiceovers and exact frame timings for Remotion."""
+"""Generate per-scene Edge TTS voiceovers using AvaMultilingualNeural and probe exact frame timings."""
 import asyncio
 import json
 import math
@@ -7,36 +7,39 @@ import subprocess
 from pathlib import Path
 import edge_tts
 
-VOICE = "en-US-AndrewNeural"
-RATE = "+2%"
+VOICE = "en-US-AvaMultilingualNeural"
+RATE = "+3%"
 FPS = 60
 TRANSITION_FRAMES = 20
 
 SCENES = [
     {
         "id": "scene1",
-        "title": "The Leak",
+        "title": "The Problem",
         "text": (
-            "Every public swap and payment link onchain broadcasts your trade size, "
-            "your price floor, your solver bids, and who gets paid, handing MEV bots a live target."
+            "Imagine sending five hundred dollars onchain today. "
+            "Automated bots spot your trade size and your price floor before it clears, "
+            "and your friend still needs a funded wallet just to open the payout."
         ),
-        "padSec": 0.60,
+        "padSec": 0.55,
     },
     {
         "id": "scene2",
-        "title": "Postseal",
+        "title": "The Solution",
         "text": (
-            "Meet Postseal. Private swaps and cash payouts to any email or wallet on BNB Chain, "
-            "powered by Zama F H E."
+            "Postseal solves both. "
+            "Using Zama F H E on BNB Chain, your amounts and quotes stay encrypted end to end, "
+            "and your recipient claims to any address with zero gas."
         ),
-        "padSec": 0.65,
+        "padSec": 0.55,
     },
     {
         "id": "scene3",
-        "title": "Pay & Encrypt",
+        "title": "Walkthrough: Pay",
         "text": (
-            "Choose C U S D T or C B N B, set your minimum payout, and enter any email. "
-            "Your browser encrypts both numbers and locks a salted commitment, keeping plaintext off chain."
+            "Here it is running live on BSC Testnet. "
+            "Tap the faucet for test funds, choose C U S D T or C B N B, and enter any email. "
+            "Your browser encrypts everything locally, leaving zero plaintext onchain."
         ),
         "padSec": 0.60,
     },
@@ -44,28 +47,31 @@ SCENES = [
         "id": "scene4",
         "title": "Blind Solvers",
         "text": (
-            "Autonomous solvers submit encrypted quotes blindly. Inside F H E, settle intent "
-            "picks the highest quote without ever decrypting losing bids or your hidden limit."
+            "Next, competing solvers submit encrypted bids blindly. "
+            "The smart contract picks the winning quote inside F H E, "
+            "keeping your floor and every losing bid completely sealed."
+        ),
+        "padSec": 0.55,
+    },
+    {
+        "id": "scene5",
+        "title": "Walkthrough: Claim",
+        "text": (
+            "Now switch to the receiver. "
+            "In a fresh browser with no MetaMask and zero BNB, they paste one claim link and any zero x wallet, "
+            "and our Cloudflare Go relayer delivers straight onchain with zero email bytes leaked."
         ),
         "padSec": 0.60,
     },
     {
-        "id": "scene5",
-        "title": "Zero-Gas Claim",
-        "text": (
-            "Your recipient needs zero gas and zero wallet popups. They paste one claim link and "
-            "any zero x address, and our Cloudflare Go worker delivers straight onchain with zero bytes of email leaked."
-        ),
-        "padSec": 0.65,
-    },
-    {
         "id": "scene6",
-        "title": "Live Now",
+        "title": "Walkthrough: Swap & Mainnet",
         "text": (
-            "Live today on B S C Testnet Chain 97, embeddable via slash embed dot J S, and built "
-            "to wrap real U S D T and BNB on mainnet. Try Postseal now."
+            "Need a private swap back to yourself? "
+            "Flip pairs on Swap in one click, embed checkout with slash embed dot J S, "
+            "or drop in real wrapped U S D T and BNB on mainnet. Try Postseal live today."
         ),
-        "padSec": 1.15,
+        "padSec": 1.05,
     },
 ]
 
@@ -97,7 +103,7 @@ def normalize_audio(raw_path: Path, final_path: Path) -> None:
             "-i",
             str(raw_path),
             "-af",
-            "highpass=f=75,acompressor=threshold=-20dB:ratio=3:attack=5:release=60,loudnorm=I=-16:TP=-1.5:LRA=11",
+            "highpass=f=80,acompressor=threshold=-20dB:ratio=2.8:attack=5:release=60,loudnorm=I=-16:TP=-1.5:LRA=11",
             "-ar",
             "48000",
             "-b:a",

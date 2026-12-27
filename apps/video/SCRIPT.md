@@ -1,58 +1,39 @@
-# Postseal — Motion Explainer Script & Research Notes
+# Postseal — Upgraded Story & Screen Walkthrough Script
 
-**Target:** BNB Privacy Hackathon (HackQuest · Zama Track — Confidential Onchain Finance on BSC Testnet)  
-**Format:** `1920×1080` · `60fps` Cash App × Zama FHE Motion Explainer (~55s)  
-**Voiceover:** `en-US-AndrewNeural` (conversational founder cadence, `+2%` rate, per-scene frame-locked audio)
-
----
-
-## Hackathon Research Takeaways (HackQuest + BNB Chain Judging Pillars)
-1. **First 10 Seconds Hook:** Judges expect immediate clarity on what privacy leak occurs on BNB Chain right now before showing UI features.
-2. **Confidentiality Stack Proof:** Explicitly show *how* Zama fhEVM protects inputs (`euint64` ciphertexts for order size & `minAmountOut`, branchless `FHE.gt`/`FHE.select` across solver bids) rather than generic "ZK privacy" buzzwords.
-3. **End-to-End Real Flow:** Show concrete live testnet execution (`Pay cUSDT ↔ cBNB` → `Blind Solvers` → `Zero-Wallet Gasless Claim Link` → `0 bytes leaked` on BSCScan calldata), naming live contract `0x93C99AC25f36f0b220C5F3251b1C4e85D1Bd41fA`.
-4. **Mainnet Path & Practical Impact:** Highlight drop-in integration (`/embed.js`) and `ERC7984ERC20Wrapper` transition for wrapping real USDT/BNB on BNB Mainnet.
+**Target:** BNB Privacy Hackathon (HackQuest · Zama Track — Confidential Onchain Finance)  
+**Voiceover:** `en-US-AvaMultilingualNeural` (`+3%`, warm/expressive conversational cadence)  
+**Format:** `1920×1080` · `60fps` Cash App Motion + Real Live Browser Screen Walkthrough
 
 ---
 
-## Scene-by-Scene Script & Motion Beat Sheet
+## Story Arc: Problem → Solution → Live Walkthrough
 
-### Scene 1 — The Public Mempool Threat (`0:00` – `~0:09`)
+### Scene 1 — The Real Problem (`0:00` – `~0:12`)
 - **Voiceover:**  
-  `Every public swap and payment link onchain broadcasts your trade size, your price floor, your solver bids, and who gets paid, handing M-E-V bots a live target.`
-- **Visual Beat:** Obsidian On-Chain Leak monitor (`Normal DEX` red danger indicators lighting up sequentially: `500 cUSDT`, `480 cBNB`, `EXPOSED`, `alice@gmail.com`) snapped into encrypted green `0xb9f0…` ciphertext pills.
+  `Imagine sending five hundred dollars onchain today. Automated bots spot your trade size and your price floor before it clears, and your friend still needs a funded wallet just to open the payout.`
+- **Visuals:** Dark Obsidian problem split (`PUBLIC CHAINS PUNISH PRIVACY`) highlighting both pain points side by side: MEV bots front-running `$500 cUSDT / Min 480` AND recipient wallet/gas friction.
 
-### Scene 2 — Postseal Identity & Core Thesis (`~0:09` – `~0:18`)
+### Scene 2 — The Solution (`~0:12` – `~0:20`)
 - **Voiceover:**  
-  `Meet Postseal. Private swaps and cash payouts to any email or wallet on BNB Chain, powered by Zama F-H-E-V-M.`
-- **Visual Beat:** Mint-to-white Cash App cloud sky (`#DFF3E6 → #FFFFFF`) opens cleanly with drifting vector clouds, springing Postseal Jewel mark, and kinetic display lockup **`PRIVATE SWAPS / TO ANY EMAIL`** (`Satoshi` 900).
+  `Postseal solves both. Using Zama F H E on BNB Chain, your amounts and quotes stay encrypted end to end, and your recipient claims to any address with zero gas.`
+- **Visuals:** Cash App drifting cloud sky + Jewel mark + **`PRIVATE SWAPS / TO ANY EMAIL`** + two crisp Solution Cards (`01 Encrypted Intents via Zama FHE` + `02 Gasless Claim to Any 0x`).
 
-### Scene 3 — Interactive Pay & Client-Side FHE Encryption (`~0:18` – `~0:30`)
+### Scene 3 — Live Screen Walkthrough Part 1: Pay & On-Chain Privacy (`~0:20` – `~0:35`)
 - **Voiceover:**  
-  `Pick c-U-S-D-T or c-BNB, set your minimum payout, and enter any email. Your browser encrypts both numbers and locks a salted commitment, keeping plaintext off chain.`
-- **Visual Beat:** Cash App `Pay` card animates token switch (`cUSDT` / `cBNB`), live `From Temp Wallet → Sealed Escrow → To alice@gmail.com` route strip, and real `@zama-fhe/sdk` `euint64` ciphertext seals (`in: 0x05f9…`, `min: 0x19d4…`).
+  `Here it is running live on BSC Testnet. Tap the faucet for test funds, choose C U S D T or C B N B, and enter any email. Your browser encrypts everything locally, leaving zero plaintext onchain.`
+- **Visuals:** Sleek live browser frame playing real Chromium footage (`pay_walkthrough.mp4`) of `https://postseal-sealed-intents.idahorjoel.workers.dev`: clicking `Faucet`, switching token picker `cUSDT ↔ cBNB`, sending `alice@gmail.com`, reaching `Paid #...`, and toggling `Normal DEX` vs `Postseal` live.
 
-### Scene 4 — Blind Solver Auction (`~0:30` – `~0:40`)
+### Scene 4 — Blind Solver Auction (`~0:35` – `~0:44`)
 - **Voiceover:**  
-  `Autonomous solvers submit encrypted quotes blindly. Inside F-H-E, settleIntent picks the highest quote homomorphically without decrypting losing bids or your limit.`
-- **Visual Beat:** Dark Obsidian auction duel (`Solver A` vs `Solver B` encrypted bids) entering homomorphic comparator (`FHE.gt` + `FHE.select` -> `Winner Settled · Losing Bids Unreadable`).
+  `Next, competing solvers submit encrypted bids blindly. The smart contract picks the winning quote inside F H E, keeping your floor and every losing bid completely sealed.`
+- **Visuals:** Obsidian FHE auction schematic (`Solver A` & `Solver B` masked `euint64` bids -> `FHE.gt / FHE.select` -> `Winner Settled · Losing Bids Never Decrypted`).
 
-### Scene 5 — Zero-Wallet, Zero-Gas Claim Link (`~0:40` – `~0:52`)
+### Scene 5 — Live Screen Walkthrough Part 2: Zero-Wallet Claim (`~0:44` – `~0:58`)
 - **Voiceover:**  
-  `Your recipient needs zero gas and zero wallet popups. They paste one claim link and any zero-x address, and our Cloudflare Go worker settles straight onchain with zero bytes of email leaked.`
-- **Visual Beat:** Minimal `Claim` card (`Claim Link` + `Deliver To 0x1111…dEaD`), Free Cloudflare Go WASM attestation (`auth.go` / `claimWithAttestation`), and BSCScan calldata verifier showing `0 bytes email/salt`.
+  `Now switch to the receiver. In a fresh browser with no MetaMask and zero BNB, they paste one claim link and any zero x wallet, and our Cloudflare Go relayer delivers straight onchain with zero email bytes leaked.`
+- **Visuals:** Live Chromium footage (`claim_walkthrough.mp4`) in a clean zero-wallet tab pasting `Claim Link` + `0x1111…dEaD` and clicking `Claim Privately (0 Gas)` -> `Delivered to 0x1111…dEaD (0 gas)` + `0 bytes email/salt calldata` badge.
 
-### Scene 6 — Live Proof, Embed & Mainnet Path (`~0:52` – `~1:00`)
+### Scene 6 — Live Swap Walkthrough, `/embed.js` & Mainnet Ready (`~0:58` – `~1:09`)
 - **Voiceover:**  
-  `Live today on BSC Testnet Chain 97, drop-in ready via embed-dot-js, and architected to wrap real U-S-D-T and BNB on mainnet. Try Postseal now.`
-- **Visual Beat:** Widescreen launch card with live URL `postseal-sealed-intents.idahorjoel.workers.dev`, Escrow [`0x93C99AC25f36f0b220C5F3251b1C4e85D1Bd41fA`](https://testnet.bscscan.com/address/0x93C99AC25f36f0b220C5F3251b1C4e85D1Bd41fA), `/embed.js`, and `ERC7984` Mainnet path.
-
----
-
-## Ready-to-Post HackQuest / X Launch Captions (Mapped to Design Boards)
-
-1. **Launch Card (`board3-launch.png`):**  
-   Private swaps to any email or 0x on BNB Chain — powered by @zama_fhe. Order sizes, reserve prices & solver bids stay FHE-encrypted on BSC Testnet, and recipients claim to any 0x with 0 gas. Live now: https://postseal-sealed-intents.idahorjoel.workers.dev
-2. **Obsidian Privacy (`board2-nocturne.png`):**  
-   Normal DEXs leak your trade size, limit, bids & recipient in public calldata. Postseal runs blind FHE solver auctions inside `euint64` ciphertexts + 0-gas `claimWithAttestation` on BSC Chain 97 — zero email or salt bytes on BSCScan.
-3. **Editorial Dispatch (`board1-editorial.png`):**  
-   Send encrypted cUSDT or cBNB to any Gmail or 0x wallet — no MetaMask or tBNB needed to claim. Paste one link, enter any address, settle privately via Free Cloudflare Go WASM + Zama fhEVM.
+  `Need a private swap back to yourself? Flip pairs on Swap in one click, embed checkout with slash embed dot J S, or drop in real wrapped U S D T and BNB on mainnet. Try Postseal live today.`
+- **Visuals:** Live Chromium footage (`swap_walkthrough.mp4`) showing `Swap` tab `Flip ⇅` + 1-click `Swapped`, paired with `/embed.js`, `ERC7984ERC20Wrapper` mainnet readiness, and CTA `postseal-sealed-intents.idahorjoel.workers.dev`.

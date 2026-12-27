@@ -4,24 +4,14 @@ import { SkyBackdrop } from "../components/SkyBackdrop";
 import { PersistentCornerMark, StepHeader } from "../components/BrandMark";
 import { COLORS, FONTS, SPRINGS } from "../theme";
 
-const LEAK_ROWS = [
-  { label: "Order Size", value: "500 cUSDT", at: 105 },
-  { label: "Price Floor", value: "480 cBNB", at: 185 },
-  { label: "Solver Bids", value: "EXPOSED", at: 255 },
-  { label: "Recipient", value: "alice@gmail.com", at: 325 },
-];
-
 export const Scene1Leak: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
   const titleEnter = spring({ frame: frame - 8, fps, config: SPRINGS.snappy });
-  const cardEnter = spring({ frame: frame - 18, fps, config: SPRINGS.gentle });
-  const mevAlert = spring({ frame: Math.max(0, frame - 420), fps, config: SPRINGS.pop });
-  const scanY = interpolate(frame, [420, 560], [-40, 440], {
-    extrapolateLeft: "clamp",
-    extrapolateRight: "clamp",
-  });
+  const card1 = spring({ frame: Math.max(0, frame - 95), fps, config: SPRINGS.pop });
+  const card2 = spring({ frame: Math.max(0, frame - 290), fps, config: SPRINGS.pop });
+  const botScan = spring({ frame: Math.max(0, frame - 170), fps, config: SPRINGS.gentle });
 
   return (
     <AbsoluteFill style={{ fontFamily: FONTS.sans, color: "#FFFFFF" }}>
@@ -41,10 +31,10 @@ export const Scene1Leak: React.FC = () => {
           gap: 64,
         }}
       >
-        {/* LEFT KINETIC HEADLINE */}
+        {/* LEFT PROBLEM STATEMENT */}
         <div
           style={{
-            flex: 1,
+            flex: 0.95,
             display: "flex",
             flexDirection: "column",
             gap: 28,
@@ -52,149 +42,158 @@ export const Scene1Leak: React.FC = () => {
             opacity: titleEnter,
           }}
         >
-          <StepHeader dark step="THE ON-CHAIN THREAT" pillColor={COLORS.danger} />
+          <StepHeader dark step="THE REAL PROBLEM" pillColor={COLORS.danger} />
           <h1
             style={{
               margin: 0,
-              fontSize: 96,
+              fontSize: 92,
               fontWeight: 900,
               lineHeight: 0.94,
               letterSpacing: "-0.045em",
             }}
           >
-            PUBLIC INTENTS
+            SENDING $500
             <br />
-            <span style={{ color: COLORS.danger }}>LEAK EVERYTHING.</span>
+            <span style={{ color: COLORS.danger }}>EXPOSES BOTH SIDES.</span>
           </h1>
           <p
             style={{
               margin: 0,
-              maxWidth: 640,
+              maxWidth: 620,
               fontSize: 28,
               fontWeight: 500,
-              lineHeight: 1.4,
-              color: "rgba(255,255,255,0.72)",
+              lineHeight: 1.42,
+              color: "rgba(255,255,255,0.74)",
             }}
           >
-            Standard swaps and payment links broadcast sizes, reserve limits, solver quotes, and recipients directly onchain.
+            Public chains hand bots your size and price floor before clearing, while forcing your friend to set up a wallet and buy BNB gas just to receive funds.
           </p>
         </div>
 
-        {/* RIGHT OBSIDIAN LEAK MONITOR */}
+        {/* RIGHT TWO-PART BREAKDOWN CARDS */}
         <div
           style={{
-            width: 680,
-            background: COLORS.obsidianCard,
-            borderRadius: 34,
-            padding: "36px 38px",
-            border: `1.5px solid ${frame > 420 ? "rgba(255,59,48,0.55)" : "rgba(255,255,255,0.10)"}`,
-            boxShadow: "0 32px 80px rgba(0,0,0,0.45)",
-            position: "relative",
-            overflow: "hidden",
-            transform: `scale(${interpolate(cardEnter, [0, 1], [0.94, 1])})`,
-            opacity: cardEnter,
+            width: 720,
+            display: "flex",
+            flexDirection: "column",
+            gap: 22,
           }}
         >
-          {frame > 420 && frame < 570 && (
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: scanY,
-                height: 3,
-                background: `linear-gradient(90deg, transparent, ${COLORS.danger}, transparent)`,
-                boxShadow: `0 0 24px ${COLORS.danger}`,
-                pointerEvents: "none",
-              }}
-            />
-          )}
-
+          {/* PROBLEM 1: MEV & STRATEGY LEAK */}
           <div
             style={{
+              background: COLORS.obsidianCard,
+              borderRadius: 30,
+              padding: "30px 34px",
+              border: "1.5px solid rgba(255,59,48,0.42)",
+              boxShadow: "0 24px 64px rgba(0,0,0,0.45)",
               display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: 24,
+              flexDirection: "column",
+              gap: 16,
+              opacity: card1,
+              transform: `translateY(${interpolate(card1, [0, 1], [28, 0])}px)`,
             }}
           >
-            <span style={{ fontSize: 24, fontWeight: 900, letterSpacing: "-0.02em" }}>
-              On-Chain Inspector
-            </span>
-            <span
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: 24, fontWeight: 900 }}>1. Mempool &amp; DEX Bots Watch Everything</span>
+              <span
+                style={{
+                  fontFamily: FONTS.mono,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  background: COLORS.dangerSoft,
+                  color: "#FF6961",
+                  padding: "7px 14px",
+                  borderRadius: 9999,
+                }}
+              >
+                FRONT-RUN RISK
+              </span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+              <div
+                style={{
+                  background: "rgba(255,255,255,0.04)",
+                  borderRadius: 16,
+                  padding: "16px 18px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontFamily: FONTS.mono,
+                  fontSize: 16,
+                }}
+              >
+                <span style={{ color: "#9CA3AF" }}>Size</span>
+                <span style={{ color: "#FF6961", fontWeight: 700 }}>$500 Public</span>
+              </div>
+              <div
+                style={{
+                  background: "rgba(255,255,255,0.04)",
+                  borderRadius: 16,
+                  padding: "16px 18px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontFamily: FONTS.mono,
+                  fontSize: 16,
+                }}
+              >
+                <span style={{ color: "#9CA3AF" }}>Floor</span>
+                <span style={{ color: "#FF6961", fontWeight: 700 }}>480 Exposed</span>
+              </div>
+            </div>
+            <div
               style={{
                 fontFamily: FONTS.mono,
                 fontSize: 14,
-                fontWeight: 700,
-                padding: "8px 16px",
-                borderRadius: 9999,
-                background: COLORS.danger,
-                color: "#FFFFFF",
-                letterSpacing: "0.06em",
+                color: "#FCA5A5",
+                opacity: botScan,
               }}
             >
-              NORMAL DEX
-            </span>
+              MEV bots sandwich limits · Competitor solvers copy bids
+            </div>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {LEAK_ROWS.map((row) => {
-              const p = spring({ frame: Math.max(0, frame - row.at), fps, config: SPRINGS.pop });
-              const active = frame >= row.at;
-              return (
-                <div
-                  key={row.label}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    background: "rgba(255,255,255,0.04)",
-                    padding: "18px 22px",
-                    borderRadius: 18,
-                    border: active ? "1px solid rgba(255,59,48,0.35)" : "1px solid transparent",
-                    transform: `translateX(${interpolate(p, [0, 1], [18, 0])}px)`,
-                    opacity: active ? Math.max(0.25, p) : 0.28,
-                  }}
-                >
-                  <span style={{ fontSize: 20, fontWeight: 700, color: "#9AA1AC" }}>{row.label}</span>
-                  <span
-                    style={{
-                      fontFamily: FONTS.mono,
-                      fontSize: 17,
-                      fontWeight: 700,
-                      padding: "7px 15px",
-                      borderRadius: 9999,
-                      background: active ? COLORS.dangerSoft : "rgba(255,255,255,0.06)",
-                      color: active ? "#FF6961" : "#6B7280",
-                    }}
-                  >
-                    {active ? row.value : "SCANNING…"}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
+          {/* PROBLEM 2: RECIPIENT WALLET & GAS WALL */}
           <div
             style={{
-              marginTop: 22,
-              padding: "16px 20px",
-              borderRadius: 18,
-              background: "rgba(255, 59, 48, 0.14)",
-              border: "1px solid rgba(255, 59, 48, 0.4)",
+              background: COLORS.obsidianCard,
+              borderRadius: 30,
+              padding: "30px 34px",
+              border: "1.5px solid rgba(255,59,48,0.42)",
+              boxShadow: "0 24px 64px rgba(0,0,0,0.45)",
               display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              fontFamily: FONTS.mono,
-              fontSize: 15,
-              fontWeight: 700,
-              color: "#FF8A80",
-              opacity: frame >= 420 ? mevAlert : 0,
-              transform: `translateY(${interpolate(mevAlert, [0, 1], [10, 0])}px)`,
+              flexDirection: "column",
+              gap: 16,
+              opacity: card2,
+              transform: `translateY(${interpolate(card2, [0, 1], [28, 0])}px)`,
             }}
           >
-            <span>MEV BOTS + WALLET GRAPH EXPOSED</span>
-            <span>HIGH RISK</span>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: 24, fontWeight: 900 }}>2. Receivers Hit a Wallet &amp; Gas Wall</span>
+              <span
+                style={{
+                  fontFamily: FONTS.mono,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  background: COLORS.dangerSoft,
+                  color: "#FF6961",
+                  padding: "7px 14px",
+                  borderRadius: 9999,
+                }}
+              >
+                ONBOARDING DEAD END
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontFamily: FONTS.mono, fontSize: 15 }}>
+              <span style={{ background: "rgba(255,255,255,0.05)", padding: "10px 16px", borderRadius: 12, color: "#E5E7EB" }}>
+                Need MetaMask Setup
+              </span>
+              <span style={{ background: "rgba(255,255,255,0.05)", padding: "10px 16px", borderRadius: 12, color: "#E5E7EB" }}>
+                Need BNB Gas First
+              </span>
+              <span style={{ background: "rgba(255,255,255,0.05)", padding: "10px 16px", borderRadius: 12, color: "#FCA5A5" }}>
+                Email/Address Graph Leaked
+              </span>
+            </div>
           </div>
         </div>
       </div>

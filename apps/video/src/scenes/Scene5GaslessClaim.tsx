@@ -2,18 +2,21 @@ import React from "react";
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { SkyBackdrop } from "../components/SkyBackdrop";
 import { PersistentCornerMark, StepHeader } from "../components/BrandMark";
+import { BrowserFrame } from "../components/BrowserFrame";
 import { COLORS, FONTS, SPRINGS } from "../theme";
+
+// Syncs 10.083s zero-wallet Claim walkthrough cleanly across ~11.46s inside
+// 860 frames (14.33s), holding on Delivered to 0x1111...dEaD (0 gas).
+const CLAIM_PLAYBACK_RATE = 0.88;
 
 export const Scene5GaslessClaim: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const leftEnter = spring({ frame: frame - 8, fps, config: SPRINGS.snappy });
-  const cardEnter = spring({ frame: frame - 18, fps, config: SPRINGS.gentle });
-  const linkTyped = frame >= 210;
-  const addrTyped = frame >= 315;
-  const relayActive = spring({ frame: Math.max(0, frame - 425), fps, config: SPRINGS.pop });
-  const zeroLeakStamp = spring({ frame: Math.max(0, frame - 545), fps, config: SPRINGS.pop });
+  const leftEnter = spring({ frame: Math.max(0, frame - 8), fps, config: SPRINGS.snappy });
+  const frameEnter = spring({ frame: Math.max(0, frame - 16), fps, config: SPRINGS.gentle });
+  const relayActive = spring({ frame: Math.max(0, frame - 270), fps, config: SPRINGS.pop });
+  const zeroLeakStamp = spring({ frame: Math.max(0, frame - 480), fps, config: SPRINGS.pop });
 
   return (
     <AbsoluteFill style={{ fontFamily: FONTS.sans, color: COLORS.ink }}>
@@ -26,78 +29,114 @@ export const Scene5GaslessClaim: React.FC = () => {
           zIndex: 10,
           width: "100%",
           height: "100%",
-          padding: "130px 76px 76px",
+          padding: "116px 64px 56px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 64,
+          gap: 48,
         }}
       >
-        {/* LEFT COPY */}
+        {/* LEFT ZERO-WALLET COPY + RELAYER PROOF */}
         <div
           style={{
-            flex: 0.95,
+            flex: 1,
+            minWidth: 0,
             display: "flex",
             flexDirection: "column",
-            gap: 24,
+            gap: 20,
             opacity: leftEnter,
-            transform: `translateY(${interpolate(leftEnter, [0, 1], [34, 0])}px)`,
+            transform: `translateY(${interpolate(leftEnter, [0, 1], [28, 0])}px)`,
           }}
         >
           <StepHeader step="STEP 03 · ZERO-WALLET CLAIM" />
           <h1
             style={{
               margin: 0,
-              fontSize: 88,
+              fontSize: 64,
               fontWeight: 900,
-              lineHeight: 0.94,
-              letterSpacing: "-0.045em",
+              lineHeight: 0.96,
+              letterSpacing: "-0.04em",
             }}
           >
-            ONE LINK.
-            <br />
-            <span style={{ color: COLORS.green }}>ZERO GAS.</span>
+            <span style={{ display: "block", whiteSpace: "nowrap" }}>ONE LINK.</span>
+            <span style={{ display: "block", whiteSpace: "nowrap", color: COLORS.green }}>
+              ANY 0X. 0 GAS.
+            </span>
           </h1>
           <p
             style={{
               margin: 0,
-              maxWidth: 610,
-              fontSize: 27,
+              fontSize: 22,
               fontWeight: 500,
-              lineHeight: 1.4,
+              lineHeight: 1.42,
               color: "#374151",
             }}
           >
-            Recipients never connect a wallet or hold tBNB. Paste the claim link and any 0x address — the Go WASM relayer handles verification and gas.
+            In a fresh browser with no MetaMask and zero tBNB, paste the claim link and any 0x payout address — Cloudflare Go WASM delivers onchain.
           </p>
+
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <span
+              style={{
+                fontFamily: FONTS.mono,
+                fontSize: 13.5,
+                fontWeight: 700,
+                background: COLORS.greenSoft,
+                color: COLORS.greenHover,
+                border: `1px solid ${COLORS.greenBorder}`,
+                padding: "8px 14px",
+                borderRadius: 9999,
+              }}
+            >
+              0 METAMASK POPUPS
+            </span>
+            <span
+              style={{
+                fontFamily: FONTS.mono,
+                fontSize: 13.5,
+                fontWeight: 700,
+                background: "#FFFFFF",
+                color: COLORS.ink,
+                border: "1px solid rgba(0,0,0,0.08)",
+                padding: "8px 14px",
+                borderRadius: 9999,
+              }}
+            >
+              0 tBNB REQUIRED
+            </span>
+          </div>
 
           <div
             style={{
+              marginTop: 4,
               background: COLORS.obsidian,
               color: "#FFFFFF",
               borderRadius: 24,
-              padding: "22px 26px",
+              padding: "20px 24px",
               display: "flex",
               flexDirection: "column",
               gap: 10,
+              boxShadow: "0 20px 44px rgba(0,0,0,0.14)",
               opacity: relayActive,
               transform: `translateY(${interpolate(relayActive, [0, 1], [16, 0])}px)`,
             }}
           >
-            <div style={{ fontFamily: FONTS.mono, fontSize: 15, fontWeight: 700, color: COLORS.green }}>
+            <div style={{ fontFamily: FONTS.mono, fontSize: 14, fontWeight: 700, color: COLORS.green }}>
               CLOUDFLARE GO WASM · /api/claim/relay
             </div>
-            <div style={{ fontFamily: FONTS.mono, fontSize: 15, color: "#E5E7EB" }}>
-              Verifies preimage / Google RS256 JWKS → signs EIP-191 attestation
+            <div style={{ fontFamily: FONTS.mono, fontSize: 14.5, color: "#E5E7EB", lineHeight: 1.45 }}>
+              Verifies preimage / Google RS256 JWT → signs EIP-191 attestation → claimWithAttestation()
             </div>
             <div
               style={{
-                marginTop: 4,
+                marginTop: 2,
                 fontFamily: FONTS.mono,
-                fontSize: 16,
+                fontSize: 14.5,
                 fontWeight: 700,
                 color: "#86EFAC",
                 opacity: zeroLeakStamp,
+                transform: `scale(${interpolate(zeroLeakStamp, [0, 1], [0.95, 1])})`,
+                transformOrigin: "left center",
               }}
             >
               BSCSCAN CALLDATA: 0 BYTES EMAIL · 0 BYTES SALT ✓
@@ -105,156 +144,22 @@ export const Scene5GaslessClaim: React.FC = () => {
           </div>
         </div>
 
-        {/* RIGHT MINIMAL CLAIM CARD */}
+        {/* RIGHT ZERO-WALLET BROWSER RECORDING */}
         <div
           style={{
-            width: 660,
-            background: "#FFFFFF",
-            borderRadius: 34,
-            padding: "36px 38px",
-            border: "1px solid rgba(0,0,0,0.06)",
-            boxShadow: "0 28px 72px rgba(0,0,0,0.09)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 20,
-            transform: `scale(${interpolate(cardEnter, [0, 1], [0.94, 1])})`,
-            opacity: cardEnter,
+            flexShrink: 0,
+            opacity: frameEnter,
+            transform: `translateY(${interpolate(frameEnter, [0, 1], [24, 0])}px) scale(${interpolate(frameEnter, [0, 1], [0.97, 1])})`,
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 22, fontWeight: 900 }}>Claim Payout</span>
-            <div style={{ display: "flex", gap: 8 }}>
-              <span
-                style={{
-                  fontFamily: FONTS.mono,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  background: COLORS.greenSoft,
-                  color: COLORS.greenHover,
-                  padding: "7px 14px",
-                  borderRadius: 9999,
-                }}
-              >
-                0 tBNB NEEDED
-              </span>
-              <span
-                style={{
-                  fontFamily: FONTS.mono,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  background: COLORS.surface,
-                  color: COLORS.ink,
-                  padding: "7px 14px",
-                  borderRadius: 9999,
-                }}
-              >
-                NO METAMASK
-              </span>
-            </div>
-          </div>
-
-          <div
-            style={{
-              background: COLORS.greenSoft,
-              border: `1.5px solid ${COLORS.greenBorder}`,
-              borderRadius: 16,
-              padding: "13px 18px",
-              textAlign: "center",
-              fontSize: 16,
-              fontWeight: 700,
-            }}
-          >
-            From Escrow #6 <span style={{ color: COLORS.greenHover }}>→</span> 0-Gas Relayer{" "}
-            <span style={{ color: COLORS.greenHover }}>→</span> Deliver to{" "}
-            <strong>{addrTyped ? "0x1111…dEaD" : "Any 0x"}</strong>
-          </div>
-
-          <div
-            style={{
-              background: COLORS.surface,
-              borderRadius: 18,
-              padding: "18px 22px",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 16,
-              border: linkTyped ? `1.5px solid ${COLORS.green}` : "1.5px solid transparent",
-            }}
-          >
-            <span style={{ fontSize: 17, fontWeight: 700, color: COLORS.muted, whiteSpace: "nowrap" }}>
-              Claim Link
-            </span>
-            <span
-              style={{
-                fontFamily: FONTS.mono,
-                fontSize: 15,
-                fontWeight: 700,
-                color: linkTyped ? COLORS.ink : "#9CA3AF",
-              }}
-            >
-              {linkTyped ? "https://…/#intent=6&salt=0x8dcb…" : "Paste claim link…"}
-            </span>
-          </div>
-
-          <div
-            style={{
-              background: COLORS.surface,
-              borderRadius: 18,
-              padding: "18px 22px",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 16,
-              border: addrTyped ? `1.5px solid ${COLORS.green}` : "1.5px solid transparent",
-            }}
-          >
-            <span style={{ fontSize: 17, fontWeight: 700, color: COLORS.muted, whiteSpace: "nowrap" }}>
-              Deliver To
-            </span>
-            <span
-              style={{
-                fontFamily: FONTS.mono,
-                fontSize: 16,
-                fontWeight: 700,
-                color: addrTyped ? COLORS.ink : "#9CA3AF",
-              }}
-            >
-              {addrTyped ? "0x1111…1111dEaD" : "Any 0x address"}
-            </span>
-          </div>
-
-          <div
-            style={{
-              background: COLORS.green,
-              color: "#FFFFFF",
-              borderRadius: 9999,
-              padding: "20px",
-              textAlign: "center",
-              fontSize: 22,
-              fontWeight: 900,
-              boxShadow: frame >= 425 ? "0 16px 38px rgba(0, 214, 50, 0.35)" : "none",
-            }}
-          >
-            {frame >= 545 ? "Delivered to 0x1111…dEaD (0 Gas) ✓" : "Claim Privately (0 Gas)"}
-          </div>
-
-          <div
-            style={{
-              background: "#E8FAEC",
-              border: `1.5px solid ${COLORS.green}`,
-              borderRadius: 18,
-              padding: "14px 18px",
-              fontFamily: FONTS.mono,
-              fontSize: 15,
-              fontWeight: 700,
-              color: "#008A20",
-              textAlign: "center",
-              opacity: zeroLeakStamp,
-              transform: `scale(${interpolate(zeroLeakStamp, [0, 1], [0.92, 1])})`,
-            }}
-          >
-            tx 0xe6ab8426014e… · claimWithAttestation()
-          </div>
+          <BrowserFrame
+            videoSrc="walkthrough/claim_walkthrough.mp4"
+            width={1100}
+            height={688}
+            playbackRate={CLAIM_PLAYBACK_RATE}
+            badgeText="0 METAMASK · 0 TBNB"
+            urlText="https://postseal-sealed-intents.idahorjoel.workers.dev/#intent=10…"
+          />
         </div>
       </div>
     </AbsoluteFill>

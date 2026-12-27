@@ -9,10 +9,10 @@ export const Scene4BlindSolvers: React.FC = () => {
   const { fps } = useVideoConfig();
 
   const leftEnter = spring({ frame: frame - 8, fps, config: SPRINGS.snappy });
-  const solverA = spring({ frame: Math.max(0, frame - 65), fps, config: SPRINGS.snappy });
-  const solverB = spring({ frame: Math.max(0, frame - 120), fps, config: SPRINGS.snappy });
-  const compPop = spring({ frame: Math.max(0, frame - 220), fps, config: SPRINGS.pop });
-  const settledPop = spring({ frame: Math.max(0, frame - 375), fps, config: SPRINGS.pop });
+  const solverA = spring({ frame: Math.max(0, frame - 55), fps, config: SPRINGS.snappy });
+  const solverB = spring({ frame: Math.max(0, frame - 110), fps, config: SPRINGS.snappy });
+  const compPop = spring({ frame: Math.max(0, frame - 210), fps, config: SPRINGS.pop });
+  const settledPop = spring({ frame: Math.max(0, frame - 365), fps, config: SPRINGS.pop });
 
   return (
     <AbsoluteFill style={{ fontFamily: FONTS.sans, color: "#FFFFFF" }}>
@@ -25,7 +25,7 @@ export const Scene4BlindSolvers: React.FC = () => {
           zIndex: 10,
           width: "100%",
           height: "100%",
-          padding: "130px 76px 76px",
+          padding: "120px 68px 60px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",

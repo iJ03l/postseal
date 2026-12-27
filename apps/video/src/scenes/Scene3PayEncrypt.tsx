@@ -2,26 +2,50 @@ import React from "react";
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { SkyBackdrop } from "../components/SkyBackdrop";
 import { PersistentCornerMark, StepHeader } from "../components/BrandMark";
+import { BrowserFrame } from "../components/BrowserFrame";
 import { COLORS, FONTS, SPRINGS } from "../theme";
+
+// Syncs 26.033s live Pay walkthrough cleanly into 929 frames (15.48s),
+// finishing on the sealed Postseal view ~1.4s before the transition.
+const PAY_PLAYBACK_RATE = 1.85;
 
 export const Scene3PayEncrypt: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const leftEnter = spring({ frame: frame - 8, fps, config: SPRINGS.snappy });
-  const cardEnter = spring({ frame: frame - 18, fps, config: SPRINGS.gentle });
-  const switchToBnb = frame >= 95 && frame < 190;
-  const inSym = switchToBnb ? "cBNB" : "cUSDT";
-  const outSym = switchToBnb ? "cUSDT" : "cBNB";
+  const leftEnter = spring({ frame: Math.max(0, frame - 8), fps, config: SPRINGS.snappy });
+  const frameEnter = spring({ frame: Math.max(0, frame - 16), fps, config: SPRINGS.gentle });
 
-  const encryptProgress = spring({ frame: Math.max(0, frame - 350), fps, config: SPRINGS.snappy });
-  const commitProgress = spring({ frame: Math.max(0, frame - 495), fps, config: SPRINGS.snappy });
-  const encrypted = frame >= 365;
-  const committed = frame >= 505;
+  const s1Active = frame >= 85 && frame < 285;
+  const s2Active = frame >= 285 && frame < 555;
+  const s3Active = frame >= 555;
 
-  const amountVal = Math.round(
-    interpolate(frame, [45, 220], [100, 500], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })
-  );
+  const steps = [
+    {
+      num: "01",
+      title: "Faucet Test Funds",
+      detail: "Mints tBNB + 1,000 cUSDT + 1,000 cBNB to built-in Temp Wallet",
+      active: s1Active,
+      done: frame >= 285,
+      prog: spring({ frame: Math.max(0, frame - 65), fps, config: SPRINGS.snappy }),
+    },
+    {
+      num: "02",
+      title: "Pick Token & Encrypt Locally",
+      detail: "Switch cUSDT ↔ cBNB, then @zama-fhe/sdk seals euint64 in browser",
+      active: s2Active,
+      done: frame >= 555,
+      prog: spring({ frame: Math.max(0, frame - 210), fps, config: SPRINGS.snappy }),
+    },
+    {
+      num: "03",
+      title: "Verify On-Chain Privacy",
+      detail: "Paid #10 on BSC Testnet · Toggle Normal DEX vs Postseal live",
+      active: s3Active,
+      done: frame >= 815,
+      prog: spring({ frame: Math.max(0, frame - 420), fps, config: SPRINGS.snappy }),
+    },
+  ];
 
   return (
     <AbsoluteFill style={{ fontFamily: FONTS.sans, color: COLORS.ink }}>
@@ -34,236 +58,116 @@ export const Scene3PayEncrypt: React.FC = () => {
           zIndex: 10,
           width: "100%",
           height: "100%",
-          padding: "130px 76px 76px",
+          padding: "116px 64px 56px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 64,
+          gap: 48,
         }}
       >
-        {/* LEFT COPY */}
+        {/* LEFT WALKTHROUGH GUIDE */}
         <div
           style={{
             flex: 1,
+            minWidth: 0,
             display: "flex",
             flexDirection: "column",
-            gap: 24,
+            gap: 20,
             opacity: leftEnter,
-            transform: `translateY(${interpolate(leftEnter, [0, 1], [32, 0])}px)`,
+            transform: `translateY(${interpolate(leftEnter, [0, 1], [28, 0])}px)`,
           }}
         >
-          <StepHeader step="STEP 01 · PICK & ENCRYPT" />
+          <StepHeader step="STEP 01 · LIVE BSC WALKTHROUGH" />
           <h1
             style={{
               margin: 0,
-              fontSize: 88,
+              fontSize: 64,
               fontWeight: 900,
-              lineHeight: 0.94,
-              letterSpacing: "-0.045em",
+              lineHeight: 0.96,
+              letterSpacing: "-0.04em",
             }}
           >
-            CLIENT-SIDE FHE.
-            <br />
-            <span style={{ color: COLORS.green }}>ZERO PLAINTEXT.</span>
+            <span style={{ display: "block", whiteSpace: "nowrap" }}>PICK TOKEN.</span>
+            <span style={{ display: "block", whiteSpace: "nowrap", color: COLORS.green }}>
+              PAY ANY EMAIL.
+            </span>
           </h1>
           <p
             style={{
               margin: 0,
-              maxWidth: 620,
-              fontSize: 27,
+              fontSize: 22,
               fontWeight: 500,
-              lineHeight: 1.4,
+              lineHeight: 1.42,
               color: "#374151",
             }}
           >
-            Select cUSDT or cBNB, set your floor, and enter any recipient. Handles encrypt inside your browser via @zama-fhe/sdk before hitting BSC.
+            Tap Faucet for test funds, choose cUSDT or cBNB, and enter any recipient. Browser FHE locks amounts before touching BSC Testnet.
           </p>
 
-          <div
-            style={{
-              marginTop: 8,
-              background: COLORS.obsidian,
-              color: "#FFFFFF",
-              borderRadius: 22,
-              padding: "20px 26px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-              fontFamily: FONTS.mono,
-              fontSize: 16,
-              opacity: encryptProgress,
-              transform: `translateY(${interpolate(encryptProgress, [0, 1], [16, 0])}px)`,
-            }}
-          >
-            <div style={{ color: COLORS.green, fontWeight: 700 }}>
-              ZAMA FHEVM HANDLES LOCKED ONCHAIN
-            </div>
-            <div style={{ color: "#D1D5DB" }}>amountIn: euint64 0x05f9da89ef6e8acf…</div>
-            <div style={{ color: "#D1D5DB" }}>minOut:   euint64 0x19d4000b3165fe8b…</div>
-            <div style={{ color: committed ? "#00D632" : "#6B7280" }}>
-              commit:   sha256("postseal-email-v1" || salt || email)
-            </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 6 }}>
+            {steps.map((st) => {
+              const highlighted = st.active || st.done;
+              return (
+                <div
+                  key={st.num}
+                  style={{
+                    background: st.active ? "#FFFFFF" : "rgba(255,255,255,0.82)",
+                    borderRadius: 20,
+                    padding: "15px 20px",
+                    border: st.active
+                      ? `2px solid ${COLORS.green}`
+                      : highlighted
+                        ? `1.5px solid ${COLORS.greenBorder}`
+                        : "1.5px solid rgba(0,0,0,0.06)",
+                    boxShadow: st.active ? "0 16px 36px rgba(0, 214, 50, 0.14)" : "0 8px 20px rgba(0,0,0,0.04)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 14,
+                    opacity: interpolate(st.prog, [0, 1], [0.45, 1]),
+                    transform: `translateX(${interpolate(st.prog, [0, 1], [14, 0])}px)`,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: FONTS.mono,
+                      fontSize: 13,
+                      fontWeight: 700,
+                      padding: "6px 11px",
+                      borderRadius: 9999,
+                      background: highlighted ? COLORS.green : COLORS.surface,
+                      color: highlighted ? "#FFFFFF" : COLORS.muted,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {st.done ? "✓" : st.num}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: "-0.02em" }}>{st.title}</div>
+                    <div style={{ fontSize: 14.5, fontWeight: 500, color: COLORS.muted, marginTop: 2 }}>
+                      {st.detail}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* RIGHT ANIMATED CASH APP PAY CARD */}
+        {/* RIGHT LIVE BROWSER RECORDING */}
         <div
           style={{
-            width: 660,
-            background: "#FFFFFF",
-            borderRadius: 34,
-            padding: "36px 38px",
-            border: "1px solid rgba(0,0,0,0.06)",
-            boxShadow: "0 28px 72px rgba(0,0,0,0.09)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 20,
-            transform: `scale(${interpolate(cardEnter, [0, 1], [0.94, 1])})`,
-            opacity: cardEnter,
+            flexShrink: 0,
+            opacity: frameEnter,
+            transform: `translateY(${interpolate(frameEnter, [0, 1], [24, 0])}px) scale(${interpolate(frameEnter, [0, 1], [0.97, 1])})`,
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              background: COLORS.surface,
-              padding: "12px 18px",
-              borderRadius: 18,
-              fontSize: 16,
-              fontWeight: 700,
-              color: COLORS.muted,
-            }}
-          >
-            <span>
-              {inSym} Bal <strong style={{ color: COLORS.ink, fontWeight: 900, marginLeft: 6 }}>1,000</strong>
-            </span>
-            <span
-              style={{
-                background: COLORS.white,
-                padding: "6px 14px",
-                borderRadius: 9999,
-                color: COLORS.ink,
-                fontSize: 14,
-              }}
-            >
-              Temp Wallet · 0xF932…
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 18,
-              padding: "14px 0 4px",
-            }}
-          >
-            <span
-              style={{
-                fontSize: encrypted ? 38 : 84,
-                fontWeight: 900,
-                letterSpacing: "-0.04em",
-                fontFamily: encrypted ? FONTS.mono : FONTS.sans,
-                color: encrypted ? COLORS.greenHover : COLORS.ink,
-                background: encrypted ? COLORS.greenSoft : "transparent",
-                padding: encrypted ? "12px 22px" : 0,
-                borderRadius: 18,
-              }}
-            >
-              {encrypted ? "euint64 0x05f9…" : amountVal}
-            </span>
-            <span
-              style={{
-                background: switchToBnb ? COLORS.green : COLORS.surface,
-                color: switchToBnb ? "#FFFFFF" : COLORS.ink,
-                padding: "12px 22px",
-                borderRadius: 9999,
-                fontSize: 22,
-                fontWeight: 900,
-                border: "1px solid rgba(0,0,0,0.08)",
-              }}
-            >
-              {inSym} ▾
-            </span>
-          </div>
-
-          <div
-            style={{
-              background: COLORS.greenSoft,
-              border: `1.5px solid ${COLORS.greenBorder}`,
-              borderRadius: 16,
-              padding: "12px 18px",
-              textAlign: "center",
-              fontSize: 16,
-              fontWeight: 700,
-              color: COLORS.ink,
-            }}
-          >
-            From Temp ({inSym}) <span style={{ color: COLORS.greenHover }}>→</span> Sealed Escrow{" "}
-            <span style={{ color: COLORS.greenHover }}>→</span> To alice@gmail.com ({outSym})
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              background: COLORS.surface,
-              padding: "16px 20px",
-              borderRadius: 18,
-              fontSize: 18,
-              fontWeight: 700,
-            }}
-          >
-            <span style={{ color: COLORS.muted }}>Min Receive ({outSym})</span>
-            <span
-              style={{
-                fontFamily: encrypted ? FONTS.mono : FONTS.sans,
-                color: encrypted ? COLORS.greenHover : COLORS.ink,
-              }}
-            >
-              {encrypted ? "euint64 0x19d4…" : "480"}
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              background: COLORS.surface,
-              padding: "16px 20px",
-              borderRadius: 18,
-              fontSize: 18,
-              fontWeight: 700,
-            }}
-          >
-            <span style={{ color: COLORS.muted }}>Send To</span>
-            <span
-              style={{
-                fontFamily: committed ? FONTS.mono : FONTS.sans,
-                color: committed ? COLORS.greenHover : COLORS.ink,
-              }}
-            >
-              {committed ? "sha256 0x16997bc0…" : "alice@gmail.com"}
-            </span>
-          </div>
-
-          <div
-            style={{
-              background: COLORS.green,
-              color: "#FFFFFF",
-              borderRadius: 9999,
-              padding: "20px",
-              textAlign: "center",
-              fontSize: 22,
-              fontWeight: 900,
-            }}
-          >
-            {committed ? "Intent #6 Sealed Onchain ✓" : "Pay & Convert Privately"}
-          </div>
+          <BrowserFrame
+            videoSrc="walkthrough/pay_walkthrough.mp4"
+            width={1100}
+            height={688}
+            playbackRate={PAY_PLAYBACK_RATE}
+            badgeText="LIVE · PAY & SPY"
+          />
         </div>
       </div>
     </AbsoluteFill>
