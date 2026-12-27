@@ -153,6 +153,57 @@ function renderAudit(): void {
   }
 }
 
+let fheWarmPromise: Promise<void> | null = null;
+
+async function withRpcRetry<T>(fn: () => Promise<T>, attempts = 4): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 700 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+/**
+ * Generates independent blind solver quotes strictly from nominal order size +
+ * each solver's own market spread, with zero visibility into sender's minAmountOut.
+ * If sender sets a reserve floor above both quotes, settleIntent() refunds inside FHE.
+ */
+function computeBlindSolverQuotes(amountVal: bigint): { qAVal: bigint; qBVal: bigint } {
+  const jitterA = Math.floor(Math.random() * 15); // 97.5% .. 99.0%
+  const jitterB = Math.floor(Math.random() * 18); // 99.4% .. 101.2%
+  const bpsA = BigInt(9750 + jitterA);
+  const bpsB = BigInt(9940 + jitterB);
+  const qAVal = (amountVal * bpsA) / 10_000n || 1n;
+  const qBVal = (amountVal * bpsB) / 10_000n || 1n;
+  return { qAVal, qBVal };
+}
+
+function warmZamaFheKeys(): Promise<void> {
+  if (fheWarmPromise) return fheWarmPromise;
+  const sdk = state.sdk;
+  const intents = state.health?.contracts.PostsealSealedIntents as Address | undefined;
+  const account = state.account;
+  if (!sdk || !intents || !account) return Promise.resolve();
+  fheWarmPromise = sdk
+    .encrypt({
+      values: [{ value: ONE, type: "euint64" }],
+      contractAddress: intents,
+      userAddress: account,
+    })
+    .then(() => undefined)
+    .catch(() => {
+      fheWarmPromise = null;
+    });
+  return fheWarmPromise;
+}
+
 function getOrCreateTempKey(): Hex {
   let key = localStorage.getItem(TEMP_KEY_STORAGE);
   if (!key || !key.startsWith("0x") || key.length !== 66) {
@@ -165,14 +216,15 @@ function getOrCreateTempKey(): Hex {
 function initTempWallet(): void {
   const rpcUrl = state.health?.network.rpcUrl || "https://bsc-testnet.bnbchain.org";
   const localAccount = privateKeyToAccount(getOrCreateTempKey());
+  const transport = http(rpcUrl, { timeout: 25_000, retryCount: 4, retryDelay: 800 });
   const publicClient = createPublicClient({
     chain: viemBscTestnet,
-    transport: http(rpcUrl),
+    transport,
   });
   const walletClient = createWalletClient({
     account: localAccount,
     chain: viemBscTestnet,
-    transport: http(rpcUrl),
+    transport,
   });
   const cfg = createConfig({
     chains: [zamaBscTestnet],
@@ -190,6 +242,7 @@ function initTempWallet(): void {
   state.publicClient = publicClient;
   state.walletClient = walletClient;
   state.sdk = new ZamaSDK(cfg);
+  fheWarmPromise = null;
 
   $("btnTempWallet").classList.add("active");
   $("btnMetaMask").classList.remove("active");
@@ -231,7 +284,7 @@ async function connectMetaMask(): Promise<void> {
   const rpcUrl = state.health?.network.rpcUrl || "https://bsc-testnet.bnbchain.org";
   const publicClient = createPublicClient({
     chain: viemBscTestnet,
-    transport: http(rpcUrl),
+    transport: http(rpcUrl, { timeout: 25_000, retryCount: 4, retryDelay: 800 }),
   });
   const walletClient = createWalletClient({
     account: addr,
@@ -375,12 +428,14 @@ async function ensureFundedWallet(mintTarget: "none" | "cUSDT" | "cBNB" | "both"
 
 async function ensureOperator(tokenAddr: Address, operator: Address): Promise<void> {
   const { account, signerAccount, publicClient, walletClient } = getReady();
-  const ok = await publicClient.readContract({
-    address: tokenAddr,
-    abi: CONFIDENTIAL_TOKEN_ABI,
-    functionName: "isOperator",
-    args: [account, operator],
-  });
+  const ok = await withRpcRetry(() =>
+    publicClient.readContract({
+      address: tokenAddr,
+      abi: CONFIDENTIAL_TOKEN_ABI,
+      functionName: "isOperator",
+      args: [account, operator],
+    })
+  );
   if (ok) return;
   const until = Math.floor(Date.now() / 1000) + 86400 * 30;
   const hash = await walletClient.writeContract({
@@ -855,23 +910,29 @@ async function executeSealedIntent(params: {
   state.saltHex = saltHex;
   state.commitmentHex = commitmentHex;
 
-  const balWei = await publicClient.getBalance({ address: account });
-  const cBalHandle = await publicClient.readContract({
-    address: params.tokenIn,
-    abi: CONFIDENTIAL_TOKEN_ABI,
-    functionName: "confidentialBalanceOf",
-    args: [account],
-  });
+  const balWei = await withRpcRetry(() => publicClient.getBalance({ address: account }));
+  const cBalHandle = await withRpcRetry(() =>
+    publicClient.readContract({
+      address: params.tokenIn,
+      abi: CONFIDENTIAL_TOKEN_ABI,
+      functionName: "confidentialBalanceOf",
+      args: [account],
+    })
+  );
   if (balWei < 200_000_000_000_000n || !cBalHandle || cBalHandle === ZERO_HANDLE) {
     setStatus(params.statusId, `2/5 · Funding ${params.symIn} & gas…`);
     await ensureFundedWallet(params.symIn);
   }
 
-  setStatus(params.statusId, "2/5 · Approving & encrypting FHE…");
+  setStatus(params.statusId, "2/5 · Approving token…");
   await ensureOperator(params.tokenIn, intents);
 
-  const qAVal = params.minVal + BigInt(Math.max(5, Math.floor(Number(params.minVal) * 0.02)));
-  const qBVal = params.minVal + BigInt(Math.max(12, Math.floor(Number(params.minVal) * 0.05)));
+  setStatus(params.statusId, "2/5 · Encrypting FHE inputs…");
+  await warmZamaFheKeys();
+
+  // Independent blind solver quotes derived strictly from nominal order size +
+  // per-solver market spread (zero access to sender's hidden minVal reserve floor).
+  const { qAVal, qBVal } = computeBlindSolverQuotes(params.amountVal);
 
   const [encIntent, encA, encB, nextId] = await Promise.all([
     sdk.encrypt({
@@ -892,11 +953,14 @@ async function executeSealedIntent(params: {
       contractAddress: intents,
       userAddress: solverB,
     }),
-    publicClient.readContract({
-      address: intents,
-      abi: SEALED_INTENTS_ABI,
-      functionName: "nextIntentId",
-    }) as Promise<bigint>,
+    withRpcRetry(
+      () =>
+        publicClient.readContract({
+          address: intents,
+          abi: SEALED_INTENTS_ABI,
+          functionName: "nextIntentId",
+        }) as Promise<bigint>
+    ),
   ]);
   if (
     encIntent.encryptedValues.length < 2 ||
@@ -910,7 +974,7 @@ async function executeSealedIntent(params: {
   }
 
   setStatus(params.statusId, "3/5 · Sending Sealed Intent…");
-  const freshBlock = await publicClient.getBlock({ blockTag: "latest" });
+  const freshBlock = await withRpcRetry(() => publicClient.getBlock({ blockTag: "latest" }));
   const createHash = await walletClient.writeContract({
     account: signerAccount,
     chain: viemBscTestnet,
@@ -1014,6 +1078,7 @@ async function boot(): Promise<void> {
   const res = await fetch("/api/health");
   state.health = (await res.json()) as HealthResponse;
   initTempWallet();
+  void warmZamaFheKeys();
   initEmbedMode();
   applyHashParams();
 
