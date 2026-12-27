@@ -24,3 +24,7 @@ measurements/*.tmp
 .near-sandbox
 .near-credentials
 **/neardev/
+
+# Explainer video workspace (local only)
+apps/video/
+*.mp4
