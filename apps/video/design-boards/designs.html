@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Postseal — Motion Design Studio Explorations</title>
+  <link rel="stylesheet" href="../public/fonts/fonts.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #111;
+      font-family: 'Satoshi', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+    .board {
+      display: none;
+      position: relative;
+      overflow: hidden;
+    }
+    .board.active {
+      display: flex;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* =====================================================================
+       BOARD 1: EDITORIAL / SWISS DISPATCH (1080x1350 · 4:5 Portrait)
+       Warm Cash App sky stock, sharp ink framing, registration corners,
+       hard offset shadow ledger sheet, bold display lockup.
+    ===================================================================== */
+    #editorial {
+      width: 1080px;
+      height: 1350px;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 56px 64px 54px;
+      background: linear-gradient(175deg, #E2F4E8 0%, #F7FAF8 46%, #FFFFFF 100%);
+      color: #090A0C;
+    }
+    #editorial .reg-frame {
+      position: absolute;
+      inset: 28px;
+      border: 2px solid #090A0C;
+      pointer-events: none;
+    }
+    #editorial .reg-mark {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: #00D632;
+      border-style: solid;
+    }
+    #editorial .tl { top: 20px; left: 20px; border-width: 4px 0 0 4px; }
+    #editorial .tr { top: 20px; right: 20px; border-width: 4px 4px 0 0; }
+    #editorial .bl { bottom: 20px; left: 20px; border-width: 0 0 4px 4px; }
+    #editorial .br { bottom: 20px; right: 20px; border-width: 0 4px 4px 0; }
+
+    #editorial .top-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 24px;
+      border-bottom: 2px solid #090A0C;
+    }
+    #editorial .brand-lock {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    #editorial .brand-lock img {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+    }
+    #editorial .brand-lock span {
+      font-weight: 900;
+      font-size: 28px;
+      letter-spacing: -0.03em;
+    }
+    #editorial .issue-tag {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      background: #090A0C;
+      color: #FFFFFF;
+      padding: 10px 18px;
+      border-radius: 9999px;
+    }
+    #editorial .headline-block {
+      margin-top: 28px;
+    }
+    #editorial .kicker {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #00A827;
+      margin-bottom: 18px;
+    }
+    #editorial h1 {
+      font-size: 104px;
+      font-weight: 900;
+      line-height: 0.92;
+      letter-spacing: -0.04em;
+    }
+    #editorial h1 .accent {
+      color: #00D632;
+    }
+    #editorial .lead {
+      margin-top: 24px;
+      max-width: 740px;
+      font-size: 26px;
+      font-weight: 500;
+      line-height: 1.38;
+      color: #2B3038;
+    }
+    #editorial .ledger-sheet {
+      margin-top: 24px;
+      background: #FFFFFF;
+      border: 2.5px solid #090A0C;
+      border-radius: 26px;
+      padding: 34px 36px;
+      box-shadow: 12px 12px 0 #090A0C;
+    }
+    #editorial .sheet-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #5B626E;
+    }
+    #editorial .sheet-pill {
+      background: #E8FAEC;
+      color: #009B24;
+      padding: 6px 14px;
+      border-radius: 9999px;
+      border: 1.5px solid #00D632;
+    }
+    #editorial .sheet-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    #editorial .s-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #F4F6F5;
+      padding: 18px 22px;
+      border-radius: 16px;
+      font-size: 21px;
+      font-weight: 700;
+    }
+    #editorial .s-row .label { color: #5B626E; }
+    #editorial .s-row .cipher {
+      font-size: 17px;
+      background: #0D0E10;
+      color: #00D632;
+      padding: 7px 14px;
+      border-radius: 9999px;
+    }
+    #editorial .foot-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 22px;
+      border-top: 2px solid #090A0C;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    /* =====================================================================
+       BOARD 2: ATMOSPHERIC NOCTURNE (1080x1080 · 1:1 Square)
+       Obsidian surface, restrained emerald aura, hairline corner brackets,
+       centered SVG emblem, two-tone sculptural headline.
+    ===================================================================== */
+    #nocturne {
+      width: 1080px;
+      height: 1080px;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 64px;
+      background: radial-gradient(circle at 50% 42%, rgba(0, 214, 50, 0.16) 0%, rgba(13, 14, 16, 0.96) 54%, #090A0C 100%);
+      color: #FFFFFF;
+      text-align: center;
+    }
+    #nocturne .bracket {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border-color: rgba(255, 255, 255, 0.28);
+      border-style: solid;
+    }
+    #nocturne .b1 { top: 36px; left: 36px; border-width: 1.5px 0 0 1.5px; }
+    #nocturne .b2 { top: 36px; right: 36px; border-width: 1.5px 1.5px 0 0; }
+    #nocturne .b3 { bottom: 36px; left: 36px; border-width: 0 0 1.5px 1.5px; }
+    #nocturne .b4 { bottom: 36px; right: 36px; border-width: 0 1.5px 1.5px 0; }
+
+    #nocturne .top-plate {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.65);
+    }
+    #nocturne .medallion-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 38px;
+    }
+    #nocturne .title-two-tone {
+      font-size: 92px;
+      font-weight: 900;
+      line-height: 0.95;
+      letter-spacing: -0.04em;
+    }
+    #nocturne .title-two-tone .muted {
+      color: rgba(255, 255, 255, 0.42);
+      display: block;
+    }
+    #nocturne .privacy-pills {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    #nocturne .p-pill {
+      padding: 11px 20px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(0, 214, 50, 0.35);
+      color: #D8FBE0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    #nocturne .bottom-plate {
+      display: flex;
+      justify-content: space-between;
+      width: 100%;
+      padding-top: 22px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 13px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.56);
+    }
+
+    /* =====================================================================
+       BOARD 3: WIDESCREEN TIMELINE DISPATCH (1600x900 · 16:9 Landscape)
+       Asymmetric split: crisp headline & badges left, tactile Pay + Spy right.
+    ===================================================================== */
+    #launch {
+      width: 1600px;
+      height: 900px;
+      padding: 64px 72px;
+      background: linear-gradient(155deg, #DDF3E4 0%, #F4FBF6 45%, #FFFFFF 100%);
+      color: #090A0C;
+      align-items: center;
+      justify-content: space-between;
+      gap: 56px;
+    }
+    #launch .sky-cloud {
+      position: absolute;
+      pointer-events: none;
+      opacity: 0.85;
+    }
+    #launch .left-col {
+      position: relative;
+      z-index: 2;
+      flex: 1.05;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    #launch .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      align-self: flex-start;
+      background: #FFFFFF;
+      padding: 10px 18px 10px 12px;
+      border-radius: 9999px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+    }
+    #launch .brand-badge img { width: 34px; height: 34px; border-radius: 9px; }
+    #launch .brand-badge span { font-size: 20px; font-weight: 900; letter-spacing: -0.02em; }
+    #launch h1 {
+      font-size: 94px;
+      font-weight: 900;
+      line-height: 0.94;
+      letter-spacing: -0.045em;
+    }
+    #launch h1 .g { color: #00D632; }
+    #launch .sub {
+      max-width: 600px;
+      font-size: 24px;
+      font-weight: 500;
+      line-height: 1.4;
+      color: #374151;
+    }
+    #launch .meta-pills {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+    #launch .chip {
+      background: #0D0E10;
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 11px 18px;
+      border-radius: 9999px;
+    }
+    #launch .chip.green {
+      background: #00D632;
+      color: #FFFFFF;
+    }
+    #launch .right-col {
+      position: relative;
+      z-index: 2;
+      flex: 0.95;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    #launch .ui-card {
+      background: #FFFFFF;
+      border-radius: 28px;
+      padding: 28px 30px;
+      border: 1px solid rgba(0, 0, 0, 0.06);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.09);
+    }
+    #launch .ui-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #6B7280;
+    }
+    #launch .amt-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 14px;
+      padding: 6px 0 18px;
+    }
+    #launch .amt-val { font-size: 64px; font-weight: 900; letter-spacing: -0.04em; }
+    #launch .amt-tok {
+      background: #F3F4F6;
+      padding: 8px 18px;
+      border-radius: 9999px;
+      font-size: 20px;
+      font-weight: 900;
+    }
+    #launch .route-strip {
+      background: rgba(0, 214, 50, 0.1);
+      border: 1px solid rgba(0, 214, 50, 0.25);
+      border-radius: 14px;
+      padding: 11px 16px;
+      text-align: center;
+      font-size: 15px;
+      font-weight: 700;
+      color: #1F2937;
+      margin-bottom: 16px;
+    }
+    #launch .cta-btn {
+      background: #00D632;
+      color: #FFFFFF;
+      font-size: 19px;
+      font-weight: 900;
+      text-align: center;
+      padding: 16px;
+      border-radius: 9999px;
+    }
+    #launch .spy-card {
+      background: #0D0E10;
+      color: #FFFFFF;
+      border-radius: 26px;
+      padding: 24px 28px;
+      box-shadow: 0 24px 56px rgba(0, 0, 0, 0.2);
+    }
+    #launch .spy-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 14px;
+    }
+    #launch .spy-cell {
+      background: #17181C;
+      padding: 12px 16px;
+      border-radius: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    #launch .spy-cell .k { color: #8C929D; }
+    #launch .spy-cell .v { color: #00D632; }
+
+    /* =====================================================================
+       BOARD 4: FLAT COLLECTOR EDITION (1080x1080 · 1:1 Square)
+       Zero-gradient flat layered card stock, dashed technical rules,
+       bold top/bottom plates, central emblem medallion.
+    ===================================================================== */
+    #collector {
+      width: 1080px;
+      height: 1080px;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 52px;
+      background: #F0F3F1;
+      color: #090A0C;
+    }
+    #collector .plate {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #FFFFFF;
+      border: 2px solid #090A0C;
+      border-radius: 18px;
+      padding: 18px 26px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+    #collector .center-card {
+      background: #FFFFFF;
+      border: 2.5px solid #090A0C;
+      border-radius: 28px;
+      padding: 48px 48px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 26px;
+    }
+    #collector .dashed-rule {
+      width: 100%;
+      border-top: 2px dashed #C4CBC6;
+    }
+    #collector h2 {
+      font-size: 76px;
+      font-weight: 900;
+      line-height: 0.94;
+      letter-spacing: -0.04em;
+    }
+    #collector .spec-line {
+      font-size: 17px;
+      font-weight: 700;
+      color: #374151;
+    }
+    #collector .tag-green {
+      background: #00D632;
+      color: #FFFFFF;
+      padding: 8px 18px;
+      border-radius: 9999px;
+      font-size: 14px;
+      font-weight: 900;
+      letter-spacing: 0.1em;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- BOARD 1: EDITORIAL / SWISS DISPATCH -->
+  <section id="editorial" class="board">
+    <div class="reg-frame"></div>
+    <div class="reg-mark tl"></div>
+    <div class="reg-mark tr"></div>
+    <div class="reg-mark bl"></div>
+    <div class="reg-mark br"></div>
+
+    <div class="top-meta">
+      <div class="brand-lock">
+        <img src="../public/logo.svg" alt="Postseal" />
+        <span>Postseal</span>
+      </div>
+      <span class="issue-tag mono">BNB Chain 97 · Zama fhEVM</span>
+    </div>
+
+    <div class="headline-block">
+      <div class="kicker mono">CONFIDENTIAL INTENT AUCTIONS</div>
+      <h1>PRIVATE <span class="accent">SWAPS</span><br />TO ANY EMAIL.</h1>
+      <p class="lead">
+        Order size, minimum payout, and competing solver quotes stay FHE-encrypted onchain. Recipients claim to any 0x address with zero gas.
+      </p>
+    </div>
+
+    <div class="ledger-sheet">
+      <div class="sheet-head mono">
+        <span>CONTRACT // 0x93C9…41fA</span>
+        <span class="sheet-pill">0 BYTES EMAIL LEAKED</span>
+      </div>
+      <div class="sheet-rows">
+        <div class="s-row">
+          <span class="label">Order Size (cUSDT)</span>
+          <span class="cipher mono">euint64 0x05f9da…</span>
+        </div>
+        <div class="s-row">
+          <span class="label">Min Payout (cBNB)</span>
+          <span class="cipher mono">euint64 0x19d400…</span>
+        </div>
+        <div class="s-row">
+          <span class="label">Solver A / B Quotes</span>
+          <span class="cipher mono">FHE.gt / FHE.select</span>
+        </div>
+        <div class="s-row">
+          <span class="label">Gasless Payout</span>
+          <span class="cipher mono">claimWithAttestation()</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="foot-bar mono">
+      <span>postseal-sealed-intents.idahorjoel.workers.dev</span>
+      <span>MIT LICENSED</span>
+    </div>
+  </section>
+
+  <!-- BOARD 2: ATMOSPHERIC NOCTURNE -->
+  <section id="nocturne" class="board">
+    <div class="bracket b1"></div>
+    <div class="bracket b2"></div>
+    <div class="bracket b3"></div>
+    <div class="bracket b4"></div>
+
+    <div class="top-plate mono">BSC TESTNET · ZAMA FHEVM · ZERO-GAS CLAIM</div>
+
+    <div class="medallion-wrap">
+      <!-- Centered Shield Seal Vector (optically centered at 110,110) -->
+      <svg width="220" height="220" viewBox="0 0 220 220" fill="none">
+        <circle cx="110" cy="110" r="102" stroke="rgba(0,214,50,0.35)" stroke-width="2" stroke-dasharray="6 8"/>
+        <circle cx="110" cy="110" r="82" fill="#131618" stroke="#00D632" stroke-width="2.5"/>
+        <rect x="66" y="66" width="88" height="88" rx="22" fill="#00D632"/>
+        <path d="M88 92C88 89.2386 90.2386 87 93 87H127C129.761 87 132 89.2386 132 92V114C132 116.761 129.761 119 127 119H106L95 130V119H93C90.2386 119 88 116.761 88 114V92Z" fill="#FFFFFF"/>
+        <rect x="104" y="96" width="12" height="14" rx="6" stroke="#00D632" stroke-width="4"/>
+        <rect x="100" y="103" width="20" height="12" rx="3" fill="#00D632"/>
+      </svg>
+
+      <h1 class="title-two-tone">
+        BLIND AUCTIONS.<br />
+        <span class="muted">ZERO LEAKS.</span>
+      </h1>
+
+      <div class="privacy-pills mono">
+        <span class="p-pill">euint64 Size</span>
+        <span class="p-pill">Blind Bids</span>
+        <span class="p-pill">0-Gas Claim</span>
+      </div>
+    </div>
+
+    <div class="bottom-plate mono">
+      <span>Postseal Protocol</span>
+      <span>ERC-7984 + Go WASM</span>
+      <span>Chain 97</span>
+    </div>
+  </section>
+
+  <!-- BOARD 3: WIDESCREEN LAUNCH FRAME -->
+  <section id="launch" class="board">
+    <svg class="sky-cloud" style="top:-30px; left:60px;" width="340" height="140" viewBox="0 0 360 140" fill="none">
+      <path d="M56 122H302C329.614 122 352 99.6142 352 72C352 46.5356 332.97 25.5159 308.288 22.3935C298.662 9.0185 282.931 0.300003 265.15 0.300003C241.069 0.300003 220.692 16.2597 214.115 38.2211C206.316 33.0306 196.953 30 186.885 30C160.992 30 140 50.9917 140 76.8846C140 77.5082 140.012 78.1289 140.036 78.7465C132.681 74.4557 124.132 72 115 72C87.3858 72 65 94.3858 65 122H56Z" fill="#FFFFFF"/>
+    </svg>
+
+    <div class="left-col">
+      <div class="brand-badge">
+        <img src="../public/logo.svg" alt="Postseal" />
+        <span>Postseal</span>
+      </div>
+      <h1>PRIVATE <span class="g">SWAPS</span><br />TO ANY EMAIL</h1>
+      <p class="sub" style="max-width: 640px;">
+        Encrypted BNB Chain swaps and email payouts — claim to any 0x with zero gas.
+      </p>
+      <div class="meta-pills mono">
+        <span class="chip green">Zama fhEVM</span>
+        <span class="chip">BSC Chain 97</span>
+        <span class="chip">0-Gas Claim</span>
+        <span class="chip">/embed.js</span>
+      </div>
+    </div>
+
+    <div class="right-col">
+      <div class="ui-card">
+        <div class="ui-top">
+          <span>Pay &amp; Convert</span>
+          <span>cUSDT ▾ → cBNB ▾</span>
+        </div>
+        <div class="amt-row">
+          <span class="amt-val">500</span>
+          <span class="amt-tok">cUSDT</span>
+        </div>
+        <div class="route-strip">
+          From Temp 0x0299… → Sealed Escrow → To alice@gmail.com
+        </div>
+        <div class="cta-btn">Pay &amp; Convert Privately</div>
+      </div>
+
+      <div class="spy-card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:18px; font-weight:900;">On-Chain Privacy</span>
+          <span class="mono" style="font-size:12px; background:#00D632; color:#000; padding:6px 12px; border-radius:9999px; font-weight:700;">POSTSEAL</span>
+        </div>
+        <div class="spy-grid mono">
+          <div class="spy-cell"><span class="k">Size</span><span class="v">0x05f9…</span></div>
+          <div class="spy-cell"><span class="k">Floor</span><span class="v">0x19d4…</span></div>
+          <div class="spy-cell"><span class="k">Bids</span><span class="v">SEALED</span></div>
+          <div class="spy-cell"><span class="k">Email</span><span class="v">0 BYTES</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BOARD 4: FLAT COLLECTOR EDITION -->
+  <section id="collector" class="board">
+    <div class="plate mono">
+      <span>POSTSEAL // EDITION 01</span>
+      <span>CHAIN ID 97</span>
+    </div>
+
+    <div class="center-card">
+      <span class="tag-green mono">ERC-7984 CONFIDENTIAL</span>
+      <svg width="160" height="160" viewBox="0 0 160 160" fill="none">
+        <rect x="8" y="8" width="144" height="144" rx="34" fill="#00D632"/>
+        <path d="M44 50C44 45.5817 47.5817 42 52 42H108C112.418 42 116 45.5817 116 50V90C116 94.4183 112.418 98 108 98H72L52 118V98H52C47.5817 98 44 94.4183 44 90V50Z" fill="#FFFFFF"/>
+        <rect x="70" y="56" width="20" height="24" rx="10" stroke="#00D632" stroke-width="6"/>
+        <rect x="64" y="69" width="32" height="19" rx="4" fill="#00D632"/>
+      </svg>
+      <h2>ENCRYPTED.<br />GASLESS.<br />UNTRACEABLE.</h2>
+      <div class="dashed-rule"></div>
+      <div class="spec-line mono">
+        cUSDT ↔ cBNB · claimWithAttestation() · /api/claim/relay
+      </div>
+    </div>
+
+    <div class="plate mono">
+      <span>ESCROW 0x93C9…41fA</span>
+      <span>GO WASM + FHE</span>
+    </div>
+  </section>
+
+  <script>
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get('id') || 'launch';
+    document.querySelectorAll('.board').forEach(el => {
+      el.classList.toggle('active', el.id === id);
+    });
+  </script>
+</body>
+</html>

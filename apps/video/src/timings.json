@@ -1,0 +1,42 @@
+{
+  "fps": 60,
+  "transitionFrames": 20,
+  "scenes": {
+    "scene1": {
+      "audio": "audio/scene1.mp3",
+      "speechSec": 9.84,
+      "durationInFrames": 647,
+      "audioDelayFrames": 12
+    },
+    "scene2": {
+      "audio": "audio/scene2.mp3",
+      "speechSec": 7.824,
+      "durationInFrames": 529,
+      "audioDelayFrames": 12
+    },
+    "scene3": {
+      "audio": "audio/scene3.mp3",
+      "speechSec": 11.112,
+      "durationInFrames": 723,
+      "audioDelayFrames": 12
+    },
+    "scene4": {
+      "audio": "audio/scene4.mp3",
+      "speechSec": 9.672,
+      "durationInFrames": 637,
+      "audioDelayFrames": 12
+    },
+    "scene5": {
+      "audio": "audio/scene5.mp3",
+      "speechSec": 11.4,
+      "durationInFrames": 744,
+      "audioDelayFrames": 12
+    },
+    "scene6": {
+      "audio": "audio/scene6.mp3",
+      "speechSec": 11.52,
+      "durationInFrames": 761,
+      "audioDelayFrames": 12
+    }
+  }
+}
